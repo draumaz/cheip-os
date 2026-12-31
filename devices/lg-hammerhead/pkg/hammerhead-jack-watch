@@ -1,0 +1,46 @@
+#!/bin/sh
+# Switch between the internal Class-D speaker (RX7 -> SPK_OUT) and wired
+# headphones (RX1/RX2 -> HPHL/HPHR) on Headphone Jack input events.
+C=Nexus5
+c() { amixer -q -c "$C" cset name="$1" "$2"; }
+now=
+route() {
+	if amixer -c "$C" cget iface=CARD,name="Headphone Jack" 2>/dev/null | grep -q "values=on"; then
+		[ "$now" = hp ] && return
+		now=hp
+		c "RX7 MIX1 INP1" ZERO
+		c "RX7 MIX1 INP2" ZERO
+		c "HPHL Volume" 12
+		c "HPHR Volume" 12
+		c "RX1 Digital Volume" 84
+		c "RX2 Digital Volume" 84
+		c "CLASS_H_DSM MUX" DSM_HPHL_RX1
+		c "HPHL DAC Switch" 1
+		c "RX1 MIX1 INP1" RX1
+		c "RX2 MIX1 INP1" RX2
+	else
+		[ "$now" = spk ] && return
+		now=spk
+		c "RX1 MIX1 INP1" ZERO
+		c "RX2 MIX1 INP1" ZERO
+		c "HPHL DAC Switch" 0
+		c "CLASS_H_DSM MUX" ZERO
+		c "RX7 MIX1 INP1" RX1
+		c "RX7 MIX1 INP2" RX2
+		c "RX7 Digital Volume" 84
+		c "SPK DRV Volume" 6
+	fi
+	echo "$now"
+}
+ev=
+for n in /sys/class/input/event*/device/name; do
+	if grep -q "Headphone Jack" "$n" 2>/dev/null; then
+		ev=${n#/sys/class/input/}
+		ev=/dev/input/${ev%%/*}
+		break
+	fi
+done
+[ -n "$ev" ] || { echo "no headphone jack input" >&2; exit 1; }
+exec 3<"$ev"
+route
+while dd bs=16 count=4 <&3 >/dev/null 2>&1; do route; done

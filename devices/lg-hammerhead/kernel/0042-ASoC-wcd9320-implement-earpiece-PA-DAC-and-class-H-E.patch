@@ -1,0 +1,95 @@
+From eaa834c017026d23a53c8ff49fb3eba4bc95f414 Mon Sep 17 00:00:00 2001
+From: test <test@test>
+Date: Thu, 31 Dec 2026 03:51:41 -0800
+Subject: [PATCH 42/44] ASoC: wcd9320: implement earpiece PA/DAC and class-H
+ EAR state
+
+Port wcd_clsh_state_ear(), taiko_codec_ear_dac_event() and
+taiko_codec_enable_ear_pa() from the downstream Nexus 5 taiko/wcd9xxx-common
+drivers so earpiece audio can power up and tear down cleanly.
+---
+ sound/soc/codecs/wcd9320/wcd-clsh.c | 19 ++++++++++++++++++-
+ sound/soc/codecs/wcd9320/wcd9320.c  | 26 ++++++++++++++++++++++++--
+ 2 files changed, 42 insertions(+), 3 deletions(-)
+
+diff --git a/sound/soc/codecs/wcd9320/wcd-clsh.c b/sound/soc/codecs/wcd9320/wcd-clsh.c
+index 25e0ab6b4..19aa4ef27 100755
+--- a/sound/soc/codecs/wcd9320/wcd-clsh.c
++++ b/sound/soc/codecs/wcd9320/wcd-clsh.c
+@@ -239,9 +239,26 @@ static void wcd_clsh_state_hph_l(struct wcd_clsh_ctrl *ctrl, int req_state, bool
+ 	}
+ }
+ 
++/*
++ * Downstream wcd9xxx_clsh_state_ear(): configure class-H for the earpiece,
++ * enable charge pump, 2 V buck and NCP at fclk level 8.
++ */
+ static void wcd_clsh_state_ear(struct wcd_clsh_ctrl *ctrl, int req_state, bool is_enable)
+ {
+-	printk("%s unimplemented\n", __FUNCTION__);
++	struct snd_soc_component *comp = ctrl->comp;
++
++	if (is_enable) {
++		wcd_clsh_common_init(comp, false);
++		wcd_enable_clsh_block(ctrl, true);
++		wcd_enable_chargepump(ctrl, true);
++		wcd_enable_buck_mode(comp);
++		wcd_set_fclk_enable_ncp(comp);
++	} else {
++		snd_soc_component_update_bits(comp, WCD9320_NCP_EN, 0x01, 0x00);
++		snd_soc_component_update_bits(comp, WCD9320_BUCK_MODE_1, 0x80, 0x00);
++		wcd_enable_chargepump(ctrl, false);
++		wcd_enable_clsh_block(ctrl, false);
++	}
+ }
+ 
+ static int _wcd_clsh_ctrl_set_state(struct wcd_clsh_ctrl *ctrl, int req_state, bool is_enable)
+diff --git a/sound/soc/codecs/wcd9320/wcd9320.c b/sound/soc/codecs/wcd9320/wcd9320.c
+index 2775b648a..6d491b197 100755
+--- a/sound/soc/codecs/wcd9320/wcd9320.c
++++ b/sound/soc/codecs/wcd9320/wcd9320.c
+@@ -784,17 +784,39 @@ static int taiko_codec_enable_adc(struct snd_soc_dapm_widget *w,
+ 	return 0;
+ }
+ 
++/* Downstream taiko_codec_enable_ear_pa(): settle and tear down class-H EAR */
+ static int taiko_codec_enable_ear_pa(struct snd_soc_dapm_widget *w,
+ 	struct snd_kcontrol *kcontrol, int event)
+ {
+-	printk("%s unimplemented\n", __FUNCTION__);
++	struct snd_soc_component *comp = snd_soc_dapm_to_component(w->dapm);
++	struct wcd9320_codec *wcd = dev_get_drvdata(comp->dev);
++
++	switch (event) {
++	case SND_SOC_DAPM_POST_PMU:
++		usleep_range(5000, 5100);
++		break;
++	case SND_SOC_DAPM_POST_PMD:
++		wcd_clsh_ctrl_set_state(wcd->clsh_ctrl, WCD_CLSH_EVENT_POST_PA,
++					WCD_CLSH_STATE_IDLE);
++		usleep_range(5000, 5100);
++		break;
++	}
+ 	return 0;
+ }
+ 
++/* Downstream taiko_codec_ear_dac_event(): enter class-H EAR state before DAC */
+ static int taiko_codec_ear_dac_event(struct snd_soc_dapm_widget *w,
+ 	struct snd_kcontrol *kcontrol, int event)
+ {
+-	printk("%s unimplemented\n", __FUNCTION__);
++	struct snd_soc_component *comp = snd_soc_dapm_to_component(w->dapm);
++	struct wcd9320_codec *wcd = dev_get_drvdata(comp->dev);
++
++	switch (event) {
++	case SND_SOC_DAPM_PRE_PMU:
++		wcd_clsh_ctrl_set_state(wcd->clsh_ctrl, WCD_CLSH_EVENT_PRE_DAC,
++					WCD_CLSH_STATE_EAR);
++		break;
++	}
+ 	return 0;
+ }
+ 
+-- 
+2.98.0
+

@@ -1,0 +1,33 @@
+#!/bin/sh
+# Initialize Nexus 5 (WCD9320 / QDSP6) playback, capture and jack watcher.
+(
+	i=0
+	while ! grep -q Nexus5 /proc/asound/cards 2>/dev/null; do
+		i=$((i + 1))
+		[ "$i" -lt 40 ] || exit 0
+		sleep 1
+	done
+	c() { amixer -q -c Nexus5 cset name="$1" "$2"; }
+	c "SLIMBUS_0_RX Audio Mixer MultiMedia1" 1
+	c "MultiMedia2 Mixer SLIMBUS_0_TX" 1
+	c "SLIM RX1 MUX" AIF1_PB
+	c "SLIM RX2 MUX" AIF1_PB
+	c "RX1 Digital Volume" 84
+	c "RX2 Digital Volume" 84
+	c "RX7 Digital Volume" 84
+	c "SPK DRV Volume" 6
+	c "HPHL Volume" 12
+	c "HPHR Volume" 12
+	# Main handset microphone (AMIC1 / ADC1 -> DEC7 -> SLIM TX7)
+	c "DEC7 MUX" ADC1
+	c "SLIM TX7 MUX" DEC7
+	c "SLIM TX7" 1
+	c "ADC1 Volume" 13
+	c "DEC7 Volume" 86
+	# softvol creates "Master Playback Volume" only after the PCM opens once
+	amixer -q -c Nexus5 cget name="Master Playback Volume" >/dev/null 2>&1 || {
+		dd if=/dev/zero bs=19200 count=1 2>/dev/null | aplay -q -t raw -f S16_LE -r 48000 -c 2 -
+		amixer -q -c Nexus5 set Master 65%
+	}
+	exec /usr/libexec/hammerhead-jack-watch
+) </dev/null >/run/hammerhead-sound.log 2>&1 &

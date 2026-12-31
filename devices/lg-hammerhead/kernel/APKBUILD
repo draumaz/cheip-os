@@ -1,0 +1,161 @@
+maintainer="Luca Weiss <luca@lucaweiss.eu>"
+_flavor="postmarketos-qcom-msm8974"
+pkgname=linux-$_flavor
+pkgver=6.16.12
+pkgrel=20
+pkgdesc="Mainline Kernel fork for MSM8974 devices (Nexus 5 Cheip OS patches)"
+arch="armv7"
+_carch="arm"
+url="https://github.com/msm8974-mainline/linux"
+license="GPL-2.0-only"
+options="!strip !check !tracedeps
+	pmb:cross-native
+	pmb:kconfigcheck-community
+	"
+makedepends="
+	bison
+	clang
+	findutils
+	flex
+	lld
+	llvm
+	openssl-dev
+	perl
+	postmarketos-installkernel
+	python3
+	xz
+	zstd
+"
+
+_config="config-$_flavor.$arch"
+_tag="v${pkgver/_/-}-msm8974"
+
+# Source
+source="
+	https://github.com/msm8974-mainline/linux/archive/$_tag/linux-$_tag.tar.gz
+	$_config
+	hammerhead.config
+	0001-drm-msm-mdp5-drop-stale-hwpipe-on-plane-enable.patch
+	0002-arm-dts-msm8974-let-the-gpu-throttle.patch
+	0003-clk-qcom-hfpll-add-msm8974-data.patch
+	0004-arm-dts-msm8974-wire-up-krait-cpufreq.patch
+	0005-arm-dts-msm8974-let-the-cpu-throttle.patch
+	0006-arm-dts-msm8974-give-each-krait-its-own-cpufreq-poli.patch
+	0007-drm-msm-detach-the-arm-dma-iommu-mapping-first.patch
+	0008-soc-qcom-ocmem-use-a-bit-number-not-a-mask.patch
+	0009-arm-dts-msm8974-drive-the-gpu-iommu-with-arm-smmu.patch
+	0010-iommu-arm-smmu-qcom-add-msm8974.patch
+	0011-drm-msm-let-the-iommu-use-pages-bigger-than-4k.patch
+	0012-soc-qcom-spm-add-the-msm8974-l2-saw-and-pc-sequences.patch
+	0013-arm-dts-msm8974-add-the-mpm-wakeup-controller.patch
+	0014-arm-dts-msm8974-route-tsens-through-the-mpm.patch
+	0015-arm-dts-msm8974-route-the-spmi-arbiter-through-the-m.patch
+	0016-irqchip-qcom-mpm-flush-vmpm-at-system-suspend.patch
+	0017-arm-qcom-power-collapse-the-dying-cpu.patch
+	0018-arm-qcom-re-release-a-cpu-that-was-powered-down.patch
+	0019-arm-qcom-let-a-recalled-cpu-leave-the-collapse-loop.patch
+	0020-drm-msm-do-not-shmem-truncate-a-vram-object-on-purge.patch
+	0021-drm-msm-clear-carveout-buffers-when-they-are-allocat.patch
+	0022-drm-msm-a3xx-report-the-gpu-s-error-interrupts.patch
+	0023-drm-msm-a3xx-frame-submissions-the-way-kgsl-does.patch
+	0024-clk-qcom-mmcc-msm8974-keep-the-gpu-memories-on-while.patch
+	0025-drm-msm-a3xx-soft-reset-the-gpu-in-hw-init.patch
+	0026-drm-msm-never-evict-a-vram-carveout-object.patch
+	0027-drm-msm-divide-by-all-of-the-elapsed-time-in-retire-.patch
+	0028-drm-msm-purge-unneeded-carveout-objects-when-the-car.patch
+	0029-iommu-arm-smmu-qcom-write-the-msm8974-bfb-settings-o.patch
+	0030-clk-qcom-spmi-pmic-div-take-the-output-names-from-th.patch
+	0031-slimbus-qcom-ngd-start-the-controller-when-LPASS-is-.patch
+	0032-ASoC-codecs-add-the-WCD9320-Taiko-codec.patch
+	0033-ASoC-qcom-add-an-MSM8974-QDSP6-machine-driver.patch
+	0034-slimbus-qcom-ngd-free-the-message-queue-buffers-in-e.patch
+	0035-thermal-drivers-qcom-tsens-drop-__init-from-the-init.patch
+	0036-ASoC-wcd9320-implement-the-lineout-PA-DAC-and-class-.patch
+	0037-ASoC-wcd9320-tear-down-the-class-H-state-that-is-bei.patch
+	0038-ASoC-wcd9320-stop-the-jack-poll-during-system-sleep.patch
+	0039-media-venus-add-MSM8974.patch
+	0040-drm-msm-default-to-a-128-MB-VRAM-carveout.patch
+	0041-soc-qcom-msm8974-cpu-rail-through-the-L2-SAW-and-L2-scaling.patch
+	0042-ASoC-wcd9320-implement-earpiece-PA-DAC-and-class-H-E.patch
+	0043-ARM-dts-qcom-hammerhead-enable-Krait-cpufreq-L2-SAW-.patch
+	0044-ARM-dts-qcom-hammerhead-add-ADSP-APR-SLIMbus-WCD9320.patch
+"
+builddir="$srcdir/linux-${_tag#v}"
+
+prepare() {
+	default_prepare
+	cp "$srcdir/$_config" .config
+	sh scripts/kconfig/merge_config.sh -m .config "$srcdir/hammerhead.config"
+	make ARCH="$_carch" LLVM=1 olddefconfig
+}
+
+build() {
+	unset LDFLAGS
+	make ARCH="$_carch" LLVM=1 \
+		KBUILD_BUILD_VERSION="$((pkgrel + 1))-$_flavor"
+}
+
+package() {
+	mkdir -p "$pkgdir"/boot
+	make zinstall modules_install dtbs_install \
+		ARCH="$_carch" \
+		LLVM=1 \
+		INSTALL_PATH="$pkgdir"/boot/ \
+		INSTALL_MOD_PATH="$pkgdir"/usr \
+		INSTALL_MOD_STRIP=1 \
+		INSTALL_DTBS_PATH="$pkgdir"/boot/dtbs
+	rm "$pkgdir"/usr/lib/modules/*/build
+
+	install -D "$builddir/include/config/kernel.release" \
+		"$pkgdir/usr/share/kernel/$_flavor/kernel.release"
+}
+
+sha512sums="
+6e67e6c86e36e235bad086ea2984c0885eb2e47264e667aa177df8ed7c29edbb23a866407dc59bdd39cfb95f6677e755a426eff485a93898c01997a6a6fcdd9c  linux-v6.16.12-msm8974.tar.gz
+d23278b82753ee922d66075178ea813df166d25145dcd155ab51cce28afad57a21dc94e8531de976e455126ef8c442e0c9acc8d038337b7269c03fa1a81fef4b  config-postmarketos-qcom-msm8974.armv7
+7d2f746601d26e9f330fa944d7e9772cbb83693963ae13559b440554c6193a567afb42e97e198b3eb9c3e3f89b001bb3c2e89dd03fc6c56fbf793b06eef7f496  hammerhead.config
+11831134eac53708eadf8a5e7cec133e5cf2a25996b1d7f174efcff2be455d42548a144c3c03d5bba7e18d7c74954276ba7b04f86cd14976b12da7aaf1dcaea4  0001-drm-msm-mdp5-drop-stale-hwpipe-on-plane-enable.patch
+124915adde57850998cf52f71d4ad75325aaf811037fef7ba2daca82de561e524137635b6d79c7ca6060808539fa0b5c7177a6e7cc9bdc4ce68a4e6734687964  0002-arm-dts-msm8974-let-the-gpu-throttle.patch
+d442d255a511e1a710ffd52714c6a48d32a8d2bc8ea19d3f167ff83e64f51c0214bacfe5d689e4c12ff68ab316b8455abdfb4a3169a382cfcb700de7eaa00619  0003-clk-qcom-hfpll-add-msm8974-data.patch
+438415888ef6f6dee0fd8b5586b3fa3e877c5c9d6f1dd076f2a457c5595f2f2cadb50161b0c794efec167aa930192ea5487565707897bcfa83681c91a719475d  0004-arm-dts-msm8974-wire-up-krait-cpufreq.patch
+a9a722efb1ccbc0e0db1ed480ca8376ce86fd175ee097806bec181a1c2bd25a61c744c73dc9a22e57b7eef80185df397b5b2ec4a02b7f92a5935bc19ae5fdbab  0005-arm-dts-msm8974-let-the-cpu-throttle.patch
+ede1efe91927a975c52a66b23af7c339f7fa4a87b0d5165545b855bfa576b1f1f89958aae81daa4ef944ad53517da4ca778451769c427dd99940ea84080e8511  0006-arm-dts-msm8974-give-each-krait-its-own-cpufreq-poli.patch
+380d8beaa22caab60103bf0c615521e9591bf3a8acc6a79999bec1c785b1058c2cfc355fa921877874c73f51ca794d7831d887f693d5305ff0ce95f0327888ca  0007-drm-msm-detach-the-arm-dma-iommu-mapping-first.patch
+1239cfdcdad8138ba6b1a192561b33e9d8c7e055da6eb53539e58aca4949221896769a8a227c6d118ba85c6d427f2010d1c565c04808f1332cd2341371870861  0008-soc-qcom-ocmem-use-a-bit-number-not-a-mask.patch
+7f3a4294a822f4c1ce9b9474c263b6aaac6395871dc810eead064f9ae7e1e45df2e5a1d4b6d1c9174137d5f70415c02aa01a771c2b23d3eeb2b5fe3945ffaaaa  0009-arm-dts-msm8974-drive-the-gpu-iommu-with-arm-smmu.patch
+11665618a3af61e5131330871819a0af158311933216f3d93e4c583de5f949cf0664553118c253bdd74eab8e4452d63952e78eacab3a317bc60fec6ac91d755b  0010-iommu-arm-smmu-qcom-add-msm8974.patch
+9ed50c14ca5ff4d46448b384e820e95d2b579160bcd5b6da2bf1cf521bcf3b11ef61e8eea968e6c7c4758abc284ccee8edf16dcf6a5ef45261409eabe485530f  0011-drm-msm-let-the-iommu-use-pages-bigger-than-4k.patch
+1bd0100dc09920fddfb04d58e1c43584967aa36c0bca777b37387b0820cb15369db4cbecaa0f64b34007ff36add59f2f22482e1368278ac70ce7c8dc6ef61220  0012-soc-qcom-spm-add-the-msm8974-l2-saw-and-pc-sequences.patch
+0d31f7fd37399671ab824c3d97465a1a760a781f17f041bd2f760b6acaabf103f7474c8574de30b8bd617b2baff2941adc6af6319bc31a4c041734bb1eb16138  0013-arm-dts-msm8974-add-the-mpm-wakeup-controller.patch
+39bf9d32bdca2230b43d96d85d64ba348ca3a53c450796aca930667fe58e19cd21754e472235235c0a82a2c27b348e661202f2d685c99164ab74d29aaa27c468  0014-arm-dts-msm8974-route-tsens-through-the-mpm.patch
+25acbbbff0acceaa25b3a1641962671fd92b1dbe2c43887c117573ef9dceb64a1f38878c7e1ad212bb4d245e5ef6fdab37dd51da9b99a2b008a3174fd57e6ef8  0015-arm-dts-msm8974-route-the-spmi-arbiter-through-the-m.patch
+baf6a0129dfe729c4b36c519b3b0f8f074c5a99f7d0e9dff34840b0c841d46fdce6aeb7f2fa3a27f1c4c0583d61bc0b8b949420825f82406995753e992f96a5f  0016-irqchip-qcom-mpm-flush-vmpm-at-system-suspend.patch
+1de28fb5aa80e4a8e628393bbb8deacc2316c911abc58b5f26a9fe6688b851f10e4a5971986b99b3ec5deafbaac8f20adb00459bba3233c436f068378601b7dd  0017-arm-qcom-power-collapse-the-dying-cpu.patch
+c251b95b91c4ae7f4dfa0e3772aa91641f8dd4a0fcd93aa70fe6a44c755c463d78abbd76afd5ac742b207d3bac61c01fb76a594dc096024890f4c1d4ef61a8d7  0018-arm-qcom-re-release-a-cpu-that-was-powered-down.patch
+d19a19bfdaba6452cf87a87647f78dba08982531217ca06637707b856572b52c623a92e06c53f6fe024248fa03609fb3cc8a275820a95aa424916f4fc8f7fd8e  0019-arm-qcom-let-a-recalled-cpu-leave-the-collapse-loop.patch
+22edbb798ab53611228bc07a611587e37c1fd69118245c179a7adf8edc8bca4f365d818425b0ad186b49f1ac72d7c7aee17f31c59d2969350c12d4bf3cbeff4f  0020-drm-msm-do-not-shmem-truncate-a-vram-object-on-purge.patch
+97b267c30b76d9dd95b1f895784e8bbe9ebbcac5f881dd44e8d681a6d713eaf4bb75426a01d2534a5535d7c6de6b1331f4d2daea15376830dd714505f393dabd  0021-drm-msm-clear-carveout-buffers-when-they-are-allocat.patch
+eb61c8fe1e3452de410ef445234e5022cda24ae3210b979269fb37884ac45c6cc24c0138fc1cee22be620441b875be602ce8377aa0caafee4bcf82987d9fbd28  0022-drm-msm-a3xx-report-the-gpu-s-error-interrupts.patch
+64f5945b8ddb93809173e57f7cf2cd90750affa4e0643c8a4b2ba71a9d59f338b72ec757471bff81d8ac95aebefba73726474292c69bc6f8d70ef2d5c96615b2  0023-drm-msm-a3xx-frame-submissions-the-way-kgsl-does.patch
+3938391e891380beea007fa7bd396a137b65e61cea07319bb6d3c2257852d6efc367cde503828048cf457d6a53fe98941a4a3337397554624dcabaf4f1074e60  0024-clk-qcom-mmcc-msm8974-keep-the-gpu-memories-on-while.patch
+13e45bb6d5f8472ef6f50c06a30072eba3c94d55ca586caa3c8bffe1fcd827595b46b97163bc1bb9cb57dfd396330db3a4acc8d740f506cc4b1815c04255bef5  0025-drm-msm-a3xx-soft-reset-the-gpu-in-hw-init.patch
+5d1fc9e97137159eb8da1ff2dba9eefbb4c35a65a9f3207fb60456b0ae9d054c787d9d261a7f75497429cc264899174c9a89a122ba74321bf2a6edc03257924e  0026-drm-msm-never-evict-a-vram-carveout-object.patch
+53766bb440bd894d4414f01ce859acdba8553e2088ca7dd736ce52ea1a5e5e11e4ca61b226d14151b3ce8d00a039c5bcf8ab85a074538c2df5b38b71c7d792dc  0027-drm-msm-divide-by-all-of-the-elapsed-time-in-retire-.patch
+efd2b7590609376682bc34e35d02d47d32d3af36a3763b5f315264312667c84c401f023e1676ae733eb19b3b7eab9ccd3054e732fb4db0075fc7cce0e6cc4da6  0028-drm-msm-purge-unneeded-carveout-objects-when-the-car.patch
+3195e229f1627b2682e22f346829375996ebd3b6c3e8e3c51d3520a3e987ffa039e61f5a640ad9b77c0c840440565a5cfe9cd1bca5def03cece0cb19998d5bae  0029-iommu-arm-smmu-qcom-write-the-msm8974-bfb-settings-o.patch
+4ab0e3c484a2be99458dd8461b7126299369a4629e06533068ca37c80f574d4691916cf6526aa11083d6e8cf487b3415800c524d4e9f6ca3bec5f363f7d49645  0030-clk-qcom-spmi-pmic-div-take-the-output-names-from-th.patch
+3ff01dc6966ec381aeff27e7549526cf393e42408f156eb15324ab91da6346f0a9d42087fc501057b32e6785be8275e2595dc3c7ee72941b42ffe43f3336ba86  0031-slimbus-qcom-ngd-start-the-controller-when-LPASS-is-.patch
+7f8179231421a2dbc2a4e7b67faff4b928bd44996b1ae7514a4f4694bc8a99365e1d740c019bb276e2f5287e95613df0dfb874d2de26df2b02af70f7dc32d394  0032-ASoC-codecs-add-the-WCD9320-Taiko-codec.patch
+1d54586afb3c8481818b9ddb30751b3b313846e1b8f2a011f8018f745a0e72cc248e9f4d5a8a1ea902017f40ab149161bc4fe336904b9b57d40dfee3b77ebe54  0033-ASoC-qcom-add-an-MSM8974-QDSP6-machine-driver.patch
+8b7d9e9b4ff70dc07afb16d00c2a65ff9b0cbd96ee894577df28d85269fbae3674322dfcd08e613ca6f545e3a9d6772d4ca83bfea429d9866e5c3b803abeff78  0034-slimbus-qcom-ngd-free-the-message-queue-buffers-in-e.patch
+e66285c852cafb4bddf1e595645b9d929f06cbf40f57c3814a884b0ba322ef193076d1409f5f35c5da0cef44ccc8c71c500b9c35d3441743fb910b4490c3517a  0035-thermal-drivers-qcom-tsens-drop-__init-from-the-init.patch
+0783d1ea8ca3f1783e7246db95f23d1b9c87931e3698d6d6b4bd421673d9efdbb835cb146868847567c0965554f3854d48a2e14c445f03e4c6ba19c4d93f9118  0036-ASoC-wcd9320-implement-the-lineout-PA-DAC-and-class-.patch
+ff3ab3e4a5c3b38522208c989e7a771f870b9d8976a29d4f14b2e39189d54df6b22fbe3dfeafa052dfa73b30f99b421e008b77ddb30467b508fb616ad68e0110  0037-ASoC-wcd9320-tear-down-the-class-H-state-that-is-bei.patch
+3263a94f856dd50fd3c3f61c917262d6d240d33e8551f8dbdef81da685882635d934ae7b94ac1cbb7cbc716ac755b71be4c39540b0eb5b2e19b0447918d0a34d  0038-ASoC-wcd9320-stop-the-jack-poll-during-system-sleep.patch
+2cd6b275f2b223773c542a0d32a9d2dc5878586106fc97b58b912f8867de8e7b0f520ef328f7c3bb46ba9d5f69ca130e9e695fb760b91db70a06e8807c2744f4  0039-media-venus-add-MSM8974.patch
+70e77373fa87c22ed7c7d018a27ab968bcdea8cfb1a5c6193218e4eac09fc7538b8bf000eefb97ee79ed322f8af2fb9c9cf5c0c11dc21149169110357de3c3f4  0040-drm-msm-default-to-a-128-MB-VRAM-carveout.patch
+60f928855c04a16eda69d7934c1250bb532c0fe36c8c108aadbef59707113e1ed421e77eb51c90fda9a5c3047abd5f40d3d0465484e65b4ef04bfcb7d1e6d08e  0041-soc-qcom-msm8974-cpu-rail-through-the-L2-SAW-and-L2-scaling.patch
+72a478de0959dc7f7b6fb03492a914dfe13a91b1f33545e67c85ecc164847bd86bdeede59f6a360cacb6087f77987a53d26ec6e30f684b67e5a33e8d1fb35a60  0042-ASoC-wcd9320-implement-earpiece-PA-DAC-and-class-H-E.patch
+77af231175d864165209d5bca0f7644d7401fcb74923e0748bb99c7e7dbf2488a0df5d5e3d00609dd7cb1e2a1369147a172756955c233614e53d5af472e376c7  0043-ARM-dts-qcom-hammerhead-enable-Krait-cpufreq-L2-SAW-.patch
+705d150adabf86cd93048abed8be642b42ebbcc5affa755426674e7bd8adac3fb754af1eb6ece0df81ed63838d2d8e2442525382dc53e46c5c1db149d65db94d  0044-ARM-dts-qcom-hammerhead-add-ADSP-APR-SLIMbus-WCD9320.patch
+"
