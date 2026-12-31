@@ -32,6 +32,7 @@ route() {
 	fi
 	echo "$now"
 }
+if [ "${1:-}" = --once ]; then route; exit; fi
 ev=
 for n in /sys/class/input/event*/device/name; do
 	if grep -q "Headphone Jack" "$n" 2>/dev/null; then
@@ -43,4 +44,7 @@ done
 [ -n "$ev" ] || { echo "no headphone jack input" >&2; exit 1; }
 exec 3<"$ev"
 route
-while dd bs=16 count=4 <&3 >/dev/null 2>&1; do route; done
+# One insertion produces EV_SW and SYN_REPORT. Waiting for four events
+# would leave the speaker on until the headphones are unplugged again.
+# Read one available batch, then query the current ALSA state.
+while dd bs=256 count=1 <&3 >/dev/null 2>&1; do route; done

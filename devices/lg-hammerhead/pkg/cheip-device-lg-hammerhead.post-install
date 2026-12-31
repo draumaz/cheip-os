@@ -6,9 +6,17 @@ if ! grep -q "^Theme=cheip" "$C" 2>/dev/null; then
 	mkdir -p /etc/plymouth
 	printf '# Cheip OS boot logo (cheip-device-lg-hammerhead)\n[Daemon]\nTheme=cheip\n' > "$C"
 fi
-# cheip-bootfix also rewrites extlinux.conf (used only with lk2nd, not here)
+# cheip-bootfix also rewrites extlinux.conf
 # and reboots once when it does. A warm reboot from the mainline kernel can
 # leave the Nexus 5 stuck on the Google logo: skip that first reboot.
 mkdir -p /var/lib/cheip
 touch /var/lib/cheip/bootfix-rebooted
+
+# Start Polkit and ModemManager before NetworkManager requests them
+# through D-Bus. Otherwise OpenRC loses the race to supervise both.
+if [ ! -e /etc/conf.d/modemmanager ]; then
+	mkdir -p /etc/conf.d
+	echo 'rc_before="networkmanager"' > /etc/conf.d/modemmanager
+fi
+rc-update add modemmanager default >/dev/null 2>&1 || true
 exit 0

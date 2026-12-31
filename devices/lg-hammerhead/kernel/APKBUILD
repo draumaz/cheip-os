@@ -2,7 +2,7 @@ maintainer="Luca Weiss <luca@lucaweiss.eu>"
 _flavor="postmarketos-qcom-msm8974"
 pkgname=linux-$_flavor
 pkgver=6.16.12
-pkgrel=20
+pkgrel=22
 pkgdesc="Mainline Kernel fork for MSM8974 devices (Nexus 5 Cheip OS patches)"
 arch="armv7"
 _carch="arm"
@@ -79,6 +79,8 @@ source="
 	0042-ASoC-wcd9320-implement-earpiece-PA-DAC-and-class-H-E.patch
 	0043-ARM-dts-qcom-hammerhead-enable-Krait-cpufreq-L2-SAW-.patch
 	0044-ARM-dts-qcom-hammerhead-add-ADSP-APR-SLIMbus-WCD9320.patch
+	0045-power-supply-max17040-use-charger-status.patch
+	0046-ASoC-wcd9320-fix-DEC6-and-capture-rate.patch
 "
 builddir="$srcdir/linux-${_tag#v}"
 
@@ -157,5 +159,7 @@ ff3ab3e4a5c3b38522208c989e7a771f870b9d8976a29d4f14b2e39189d54df6b22fbe3dfeafa052
 60f928855c04a16eda69d7934c1250bb532c0fe36c8c108aadbef59707113e1ed421e77eb51c90fda9a5c3047abd5f40d3d0465484e65b4ef04bfcb7d1e6d08e  0041-soc-qcom-msm8974-cpu-rail-through-the-L2-SAW-and-L2-scaling.patch
 72a478de0959dc7f7b6fb03492a914dfe13a91b1f33545e67c85ecc164847bd86bdeede59f6a360cacb6087f77987a53d26ec6e30f684b67e5a33e8d1fb35a60  0042-ASoC-wcd9320-implement-earpiece-PA-DAC-and-class-H-E.patch
 77af231175d864165209d5bca0f7644d7401fcb74923e0748bb99c7e7dbf2488a0df5d5e3d00609dd7cb1e2a1369147a172756955c233614e53d5af472e376c7  0043-ARM-dts-qcom-hammerhead-enable-Krait-cpufreq-L2-SAW-.patch
-705d150adabf86cd93048abed8be642b42ebbcc5affa755426674e7bd8adac3fb754af1eb6ece0df81ed63838d2d8e2442525382dc53e46c5c1db149d65db94d  0044-ARM-dts-qcom-hammerhead-add-ADSP-APR-SLIMbus-WCD9320.patch
+f7398e9e7abe267862e39ae15ead57f209c8b3affb530697609563e8f4429e8bac720f84179295753c197e201e5e87fe27d09f80171e2e7c35c814c7a7fda84c  0044-ARM-dts-qcom-hammerhead-add-ADSP-APR-SLIMbus-WCD9320.patch
+44e32fe5be54f8dc7b25f74918a088788bedc31c51cb2b8cc9403447a66f06982ba80ed4570c07b0afb5993083bac7a14a2c66c74e7a2b023e5e94aca458ddd0  0045-power-supply-max17040-use-charger-status.patch
+8f8596b93405ef1946667414a5879f320335327746192ae48be95be3a9ad6c975d3ad00219d5f8317cd8c951efa441ebf14ff3099625618db3bf1ccb482263c5  0046-ASoC-wcd9320-fix-DEC6-and-capture-rate.patch
 "

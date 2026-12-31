@@ -1,0 +1,39 @@
+From d307f4c6a08aa399be59f18ce046e29713f1471f Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Thu, 31 Dec 2026 13:24:32 -0800
+Subject: [PATCH] power: supply: max17040: use the firmware node for charger
+ status
+
+Pass the gauge node to the power supply core so it can resolve
+power-supplies. On hammerhead the MAX17048 otherwise has no supplier
+and status in the battery uevent contains an uninitialized integer.
+Report Unknown if the supplier cannot provide a status.
+---
+ drivers/power/supply/max17040_battery.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/power/supply/max17040_battery.c b/drivers/power/supply/max17040_battery.c
+index c1640bc6a..1140fa788 100644
+--- a/drivers/power/supply/max17040_battery.c
++++ b/drivers/power/supply/max17040_battery.c
+@@ -404,7 +404,8 @@ static int max17040_get_property(struct power_supply *psy,
+ 		val->intval = chip->low_soc_alert;
+ 		break;
+ 	case POWER_SUPPLY_PROP_STATUS:
+-		power_supply_get_property_from_supplier(psy, psp, val);
++		if (power_supply_get_property_from_supplier(psy, psp, val))
++			val->intval = POWER_SUPPLY_STATUS_UNKNOWN;
+ 		break;
+ 	case POWER_SUPPLY_PROP_TEMP:
+ 		if (!chip->channel_temp)
+@@ -479,6 +480,7 @@ static int max17040_probe(struct i2c_client *client)
+ 
+ 	i2c_set_clientdata(client, chip);
+ 	psy_cfg.drv_data = chip;
++	psy_cfg.fwnode = dev_fwnode(&client->dev);
+ 
+ 	/* Switch to devm_iio_channel_get_optional when available  */
+ 	chip->channel_temp = devm_iio_channel_get(&client->dev, "temp");
+-- 
+2.98.0
+

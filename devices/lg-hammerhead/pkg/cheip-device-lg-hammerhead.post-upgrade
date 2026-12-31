@@ -1,0 +1,9 @@
+#!/bin/sh
+# Start Polkit and ModemManager before NetworkManager requests them
+# through D-Bus. Otherwise OpenRC loses the race to supervise both.
+if [ ! -e /etc/conf.d/modemmanager ]; then
+	mkdir -p /etc/conf.d
+	echo 'rc_before="networkmanager"' > /etc/conf.d/modemmanager
+fi
+rc-update add modemmanager default >/dev/null 2>&1 || true
+exit 0

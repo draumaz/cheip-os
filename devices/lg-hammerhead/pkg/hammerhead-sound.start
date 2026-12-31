@@ -18,16 +18,19 @@
 	c "SPK DRV Volume" 6
 	c "HPHL Volume" 12
 	c "HPHR Volume" 12
-	# Main handset microphone (AMIC1 / ADC1 -> DEC7 -> SLIM TX7)
+	# Use the handset gain from mixer_paths. Keep DEC7 so this package
+	# also captures on kernels predating the DEC6 input fix (0046).
 	c "DEC7 MUX" ADC1
 	c "SLIM TX7 MUX" DEC7
 	c "SLIM TX7" 1
-	c "ADC1 Volume" 13
+	c "ADC1 Volume" 16
 	c "DEC7 Volume" 86
-	# softvol creates "Master Playback Volume" only after the PCM opens once
-	amixer -q -c Nexus5 cget name="Master Playback Volume" >/dev/null 2>&1 || {
-		dd if=/dev/zero bs=19200 count=1 2>/dev/null | aplay -q -t raw -f S16_LE -r 48000 -c 2 -
-		amixer -q -c Nexus5 set Master 65%
-	}
+	# Prime the active output so the first real sound reaches the codec.
+	# The softvol Master control is created on the first PCM open.
+	/usr/libexec/hammerhead-jack-watch --once
+	new_master=0
+	amixer -q -c Nexus5 cget name="Master Playback Volume" >/dev/null 2>&1 || new_master=1
+	head -c 38400 /dev/zero | aplay -q -t raw -f S16_LE -r 48000 -c 2 -
+	[ "$new_master" = 0 ] || amixer -q -c Nexus5 set Master 65%
 	exec /usr/libexec/hammerhead-jack-watch
 ) </dev/null >/run/hammerhead-sound.log 2>&1 &

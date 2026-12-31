@@ -1,0 +1,68 @@
+From 3f96852a185aa605eb5f6bd0e6ff2346be3d0c8d Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Thu, 31 Dec 2026 13:32:34 -0800
+Subject: [PATCH] ASoC: wcd9320: select analog DEC6 and clock the routed
+ decimator
+
+On hammerhead ADC1 via DEC6 returned silence. Mux value 2 selects
+ADC1 on DEC6, but the driver also set its digital microphone bit.
+Only DEC7 and above offer a second DMIC input. Follow the SLIMbus
+TX selector when setting the capture rate so TX7 can carry DEC6
+or DEC4 without programming the clock for DEC7 instead.
+---
+ sound/soc/codecs/wcd9320/wcd9320.c | 30 ++++++++++++++++++++++--------
+ 1 file changed, 22 insertions(+), 8 deletions(-)
+
+diff --git a/sound/soc/codecs/wcd9320/wcd9320.c b/sound/soc/codecs/wcd9320/wcd9320.c
+index 6d491b197..f81062416 100755
+--- a/sound/soc/codecs/wcd9320/wcd9320.c
++++ b/sound/soc/codecs/wcd9320/wcd9320.c
+@@ -592,7 +592,8 @@ static int wcd9320_put_dec_enum(struct snd_kcontrol *kc,
+ 		else
+ 			decimator = 10;
+ 
+-		sel = (decimator <= 6 && val == 1) || (decimator >= 6 && (val == 1 || val == 2));
++		/* DEC1..6 have one DMIC choice, DEC7..10 have two. */
++		sel = val == 1 || (decimator > 6 && val == 2);
+ 		reg = WCD9320_CDC_TX1_MUX_CTL + 8 * (decimator - 1);
+ 	}
+ 
+@@ -2444,15 +2445,28 @@ static int wcd9320_hw_params(struct snd_pcm_substream *substream,
+ 	}
+ 
+ 	if (substream->stream == SNDRV_PCM_STREAM_CAPTURE) {
+-		/*
+-		 * Capture: every decimator carrying this stream is told the
+-		 * rate. The playback walk below looks for interpolators fed
+-		 * by this DAI and finds none for a capture stream.
+-		 */
+-		list_for_each_entry(ch, &wcd->dai[dai->id].slim_ch_list, list)
++		list_for_each_entry(ch, &wcd->dai[dai->id].slim_ch_list, list) {
++			unsigned int mux, dec;
++
++			/* TX1..6 select their own DEC at 8. TX7..10 can
++			 * select any DEC at 8..17 (e.g. TX7 from DEC6).
++			 * Lower values are zero or a playback mixer.
++			 */
++			if (ch->port > WCD9320_TX10)
++				continue;
++			mux = snd_soc_component_read(component,
++					WCD9320_CDC_CONN_TX_SB_B1_CTL + ch->port);
++			mux &= ch->port < WCD9320_TX7 ? 0x0f : 0x1f;
++			if (mux < 8)
++				continue;
++			dec = ch->port < WCD9320_TX7 ? ch->port : mux - 8;
++			if (dec >= NUM_DECIMATORS)
++				continue;
++
+ 			snd_soc_component_update_bits(component,
+-					WCD9320_CDC_TX1_CLK_FS_CTL + 8 * ch->port,
++					WCD9320_CDC_TX1_CLK_FS_CTL + 8 * dec,
+ 					0x07, rate_index);
++		}
+ 		return 0;
+ 	}
+ 
+-- 
+2.98.0
+

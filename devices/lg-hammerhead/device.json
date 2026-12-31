@@ -16,16 +16,27 @@
     "usb",
     "power-key",
     "volume-keys",
-    "sensors"
+    "sensors",
+    "cpufreq",
+    "rotation",
+    "vibration",
+    "audio"
   ],
   "missing": [
-    "audio",
-    "cpufreq",
-    "android-apps",
     "modem",
     "camera",
-    "suspend"
+    "suspend",
+    "headphones",
+    "android-apps"
   ],
   "install": "emmc",
-  "notes": "MSM8974 (Snapdragon 800, 4x Krait 400), 2 GB RAM, Adreno 330, 1080x1920, WCD9320 (Taiko) audio codec. lk2nd (lk2nd-msm8974, built with LK2ND_QCDTBS='' and LK2ND_RAMOOPS_DEFAULT=always) goes to boot, Cheip OS image to userdata (from TWRP). Patched linux-postmarketos-qcom-msm8974 (6.16.12) kernel and Mesa 26.3.3 a3xx fixes are now in devices/lg-hammerhead/ adding Krait cpufreq (300 MHz-2.26 GHz, L2 SAW 900-1100 mV, L2 scaling, Nexus 5 PVS tables), GPU arm-smmu + 128 MB VRAM carveout, MPM + CPU power collapse, polled tsens, Venus, WCD9320 audio (speaker/earpiece/headphones/jack/AMIC1), ModemManager deps, and s2idle cheip-sleep. Newly ported items remain in missing until verified on Nexus 5 hardware."
+  "notes": "Unofficial D820 test on Cheip OS 0.6.48, Linux 6.16.12 and Mesa 26.3.3. Install lk2nd to boot and the OS image to userdata. Earlier D821 results are from 0.6.34. See README for hardware checks and individually installed fixes.",
+  "known_issues": [
+    "Wired jack switching passed a simulation only. No physical headphone test.",
+    "Bluetooth discovery tested on D820. Pairing and Bluetooth audio untested.",
+    "No cellular service or camera verified. Earpiece tested via ALSA only.",
+    "Battery temperature unavailable. USB input limited to 500 mA during tests. The battery can drain under load.",
+    "Automatic sleep disabled. The D820 woke from s2idle with a black display, SDIO timeouts and a compass read failure.",
+    "Waydroid installed Aurora Store. A later launch stalled at 128 MB VRAM. End-to-end interaction remains unverified."
+  ]
 }
