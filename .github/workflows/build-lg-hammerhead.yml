@@ -88,7 +88,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq git openssl python3 kpartx xz-utils gcc-arm-none-eabi make
+          sudo apt-get install -y -qq git openssl python3 kpartx xz-utils gcc-arm-none-eabi make device-tree-compiler
           git clone --depth 1 https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git "$HOME/pmbootstrap"
           python3 tools/patch_pmbootstrap.py "$HOME/pmbootstrap"
           mkdir -p "$HOME/.local/bin"
@@ -101,6 +101,13 @@ jobs:
           pmbootstrap config hostname cheip-os
           echo "WORK=$(pmbootstrap config work)" >> "$GITHUB_ENV"
           echo "APORTS=$(pmbootstrap config aports)" >> "$GITHUB_ENV"
+
+      - name: Build lk2nd-lg-hammerhead.img
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          sh "devices/$DEV/build.sh" out
+          ls -lh "out/lk2nd-$DEV.img"
 
       - name: Configure throwaway APK signing key
         run: |
@@ -134,18 +141,13 @@ jobs:
           set -euo pipefail
           pmbootstrap build --force --arch "$ARCH" linux-postmarketos-qcom-msm8974 || { tail -n 200 "$WORK/log.txt"; exit 1; }
 
-      - name: Build Cheip OS shell, UI, and device packages
+      - name: Build Mesa 26.3.3, Cheip OS shell, UI, and device packages
         run: |
           set -euo pipefail
-          pmbootstrap build --arch "$ARCH" cheip-shell postmarketos-ui-cheip "cheip-device-$DEV" || {
+          pmbootstrap build --arch "$ARCH" mesa cheip-shell postmarketos-ui-cheip "cheip-device-$DEV" || {
             sleep 60
-            pmbootstrap build --arch "$ARCH" cheip-shell postmarketos-ui-cheip "cheip-device-$DEV"
+            pmbootstrap build --arch "$ARCH" mesa cheip-shell postmarketos-ui-cheip "cheip-device-$DEV"
           } || { tail -n 200 "$WORK/log.txt"; exit 1; }
-
-      - name: Build Mesa 26.3.3 with Adreno A3xx fixes
-        run: |
-          set -euo pipefail
-          pmbootstrap build --force --arch "$ARCH" mesa || { tail -n 200 "$WORK/log.txt"; exit 1; }
 
       - name: Install and export lg-hammerhead ROM image
         run: |
@@ -157,18 +159,16 @@ jobs:
           ls -la "$EXP"
           cp -L "$EXP/boot.img" "out/boot.img"
           cp -L "$EXP/$PMDEV.img" "out/$DEV.img"
-
-      - name: Build lk2nd-lg-hammerhead.img
-        run: |
-          set -euo pipefail
-          sh "devices/$DEV/build.sh" out
+          if [ -e "$EXP/lk2nd.img" ]; then cp -L "$EXP/lk2nd.img" "out/lk2nd-pmaports.img"; fi
 
       - name: Package checksums and compress image
         run: |
           set -euo pipefail
           cd out
           xz -T0 -6 -k "$DEV.img"
-          sha256sum "$DEV.img" "$DEV.img.xz" boot.img "lk2nd-$DEV.img" > sha256sums.txt
+          FILES="$DEV.img $DEV.img.xz boot.img lk2nd-$DEV.img"
+          if [ -f lk2nd-pmaports.img ]; then FILES="$FILES lk2nd-pmaports.img"; fi
+          sha256sum $FILES > sha256sums.txt
           cat sha256sums.txt
           ls -lh
 
@@ -179,5 +179,7 @@ jobs:
             out/lg-hammerhead.img.xz
             out/boot.img
             out/lk2nd-lg-hammerhead.img
+            out/lk2nd-pmaports.img
             out/sha256sums.txt
+          if-no-files-found: warn
           retention-days: 14
