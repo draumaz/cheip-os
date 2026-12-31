@@ -1,0 +1,183 @@
+# Build flashable Nexus 5 (lg-hammerhead) Cheip OS ROM artifacts:
+#   - lg-hammerhead.img.xz (+ lg-hammerhead.img uncompressed)
+#   - boot.img
+#   - lk2nd-lg-hammerhead.img (built with LK2ND_QCDTBS="" and ramoops)
+#   - sha256sums.txt
+name: Build lg-hammerhead ROM
+
+on:
+  push:
+    branches: [build/lg-hammerhead]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PMOS_PASSWORD: "147147"
+  DEV: "lg-hammerhead"
+  ARCH: "armv7"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch prebuilt armv7 cheip-shell from upstream v0.6.48
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VER="$(tr -d ' \n' < RELEASE)"
+          echo "VER=$VER" >> "$GITHUB_ENV"
+          PMDEV="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["pmos_device"])' "devices/$DEV/device.json")"
+          echo "PMDEV=$PMDEV" >> "$GITHUB_ENV"
+
+          mkdir -p prebuilt /tmp/apk
+          gh release download "v$VER" -R cheipstudio-cmyk/cheip-os -p "cheip-shell-$VER-r0.apk" -D /tmp/apk
+          python3 - "/tmp/apk/cheip-shell-$VER-r0.apk" "prebuilt/cheip-shell-$ARCH" <<'PY'
+          import io, sys, tarfile, zlib
+          src, dst = sys.argv[1], sys.argv[2]
+          data = open(src, "rb").read()
+          streams = []
+          rest = data
+          while rest:
+              d = zlib.decompressobj(31)
+              raw = d.decompress(rest) + d.flush()
+              if not d.eof:
+                  break
+              streams.append(raw)
+              rest = d.unused_data
+          found = False
+          for s in reversed(streams):
+              try:
+                  t = tarfile.open(fileobj=io.BytesIO(s + b"\0" * 1024), mode="r:")
+                  for m in t.getmembers():
+                      if m.name.lstrip("./") == "usr/bin/cheip-shell":
+                          open(dst, "wb").write(t.extractfile(m).read())
+                          found = True
+                          break
+              except tarfile.TarError:
+                  continue
+              if found:
+                  break
+          assert found, f"usr/bin/cheip-shell not found in {src} ({len(streams)} streams)"
+          PY
+          chmod 755 "prebuilt/cheip-shell-$ARCH"
+          file "prebuilt/cheip-shell-$ARCH"
+          ls -lh "prebuilt/cheip-shell-$ARCH"
+
+          # Optional call engine (non-fatal if absent)
+          if gh release download shell-dev -R cheipstudio-cmyk/cheip-os \
+            -p "cheip-calls-$ARCH.tar.gz" -p "cheip-calls-$ARCH.tar.gz.sha256" \
+            -D prebuilt --clobber 2>/dev/null && \
+            (cd prebuilt && sha256sum -c "cheip-calls-$ARCH.tar.gz.sha256"); then
+            git add -f "prebuilt/cheip-calls-$ARCH.tar.gz"
+          else
+            echo "::warning::no call engine for $ARCH"
+          fi
+
+          sed -i "0,/^version = .*/s//version = \"$VER\"/" shell/Cargo.toml
+          sed -i "s/^pkgver=.*/pkgver=$VER/" packaging/cheip-shell/APKBUILD packaging/postmarketos-ui-cheip/APKBUILD
+          git add -f "prebuilt/cheip-shell-$ARCH"
+          git -c user.name=ci -c user.email=ci@cheipstudio.org commit -qam "ci: stage prebuilt cheip-shell-$ARCH $VER"
+
+      - name: Install pmbootstrap and lk2nd toolchain
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq git openssl python3 kpartx xz-utils gcc-arm-none-eabi make
+          git clone --depth 1 https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git "$HOME/pmbootstrap"
+          python3 tools/patch_pmbootstrap.py "$HOME/pmbootstrap"
+          mkdir -p "$HOME/.local/bin"
+          ln -s "$HOME/pmbootstrap/pmbootstrap.py" "$HOME/.local/bin/pmbootstrap"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          sudo modprobe loop || true
+          yes "" | pmbootstrap init || true
+          pmbootstrap config user cheip
+          pmbootstrap config hostname cheip-os
+          echo "WORK=$(pmbootstrap config work)" >> "$GITHUB_ENV"
+          echo "APORTS=$(pmbootstrap config aports)" >> "$GITHUB_ENV"
+
+      - name: Configure throwaway APK signing key
+        run: |
+          set -euo pipefail
+          mkdir -p "$WORK/config_abuild" "$WORK/config_apk_keys"
+          openssl genrsa -out "$WORK/config_abuild/cheip-os.rsa" 2048
+          openssl rsa -in "$WORK/config_abuild/cheip-os.rsa" -pubout -out keys/cheip-os.rsa.pub
+          cp keys/cheip-os.rsa.pub "$WORK/config_abuild/cheip-os.rsa.pub"
+          cp keys/cheip-os.rsa.pub "$WORK/config_apk_keys/cheip-os.rsa.pub"
+          echo 'PACKAGER_PRIVKEY="/home/pmos/.abuild/cheip-os.rsa"' > "$WORK/config_abuild/abuild.conf"
+          chmod 600 "$WORK/config_abuild/cheip-os.rsa"
+          sudo chown -R 12345:12345 "$WORK/config_abuild"
+
+      - name: Stage Cheip OS and lg-hammerhead packages into pmaports
+        run: |
+          set -euo pipefail
+          mkdir -p "$APORTS/cheip"
+          cp -r packaging/cheip-shell packaging/postmarketos-ui-cheip "$APORTS/cheip/"
+          git archive --format=tar.gz --prefix="cheip-os-$VER/" -o "$APORTS/cheip/cheip-shell/cheip-os-$VER.tar.gz" HEAD
+          cp -r "devices/$DEV/pkg" "$APORTS/cheip/cheip-device-$DEV"
+          cp keys/cheip-os.rsa.pub "$APORTS/cheip/postmarketos-ui-cheip/"
+          sh "devices/$DEV/build/prepare-aports.sh" "$APORTS" "$PWD"
+          pmbootstrap config device "$PMDEV" || { tail -n 60 "$WORK/log.txt"; exit 1; }
+          pmbootstrap config ui cheip
+          for pk in cheip-shell postmarketos-ui-cheip "cheip-device-$DEV" linux-postmarketos-qcom-msm8974 mesa; do
+            pmbootstrap checksum "$pk" || { echo "::error::checksum $pk"; tail -n 80 "$WORK/log.txt"; exit 1; }
+          done
+
+      - name: Build patched MSM8974 kernel
+        run: |
+          set -euo pipefail
+          pmbootstrap build --force --arch "$ARCH" linux-postmarketos-qcom-msm8974 || { tail -n 200 "$WORK/log.txt"; exit 1; }
+
+      - name: Build Cheip OS shell, UI, and device packages
+        run: |
+          set -euo pipefail
+          pmbootstrap build --arch "$ARCH" cheip-shell postmarketos-ui-cheip "cheip-device-$DEV" || {
+            sleep 60
+            pmbootstrap build --arch "$ARCH" cheip-shell postmarketos-ui-cheip "cheip-device-$DEV"
+          } || { tail -n 200 "$WORK/log.txt"; exit 1; }
+
+      - name: Build Mesa 26.3.3 with Adreno A3xx fixes
+        run: |
+          set -euo pipefail
+          pmbootstrap build --force --arch "$ARCH" mesa || { tail -n 200 "$WORK/log.txt"; exit 1; }
+
+      - name: Install and export lg-hammerhead ROM image
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          pmbootstrap -y install --zap --password "$PMOS_PASSWORD" --add "cheip-device-$DEV" || { tail -n 200 "$WORK/log.txt"; exit 1; }
+          EXP="$(mktemp -d)"
+          pmbootstrap export "$EXP"
+          ls -la "$EXP"
+          cp -L "$EXP/boot.img" "out/boot.img"
+          cp -L "$EXP/$PMDEV.img" "out/$DEV.img"
+
+      - name: Build lk2nd-lg-hammerhead.img
+        run: |
+          set -euo pipefail
+          sh "devices/$DEV/build.sh" out
+
+      - name: Package checksums and compress image
+        run: |
+          set -euo pipefail
+          cd out
+          xz -T0 -6 -k "$DEV.img"
+          sha256sum "$DEV.img" "$DEV.img.xz" boot.img "lk2nd-$DEV.img" > sha256sums.txt
+          cat sha256sums.txt
+          ls -lh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lg-hammerhead-rom
+          path: |
+            out/lg-hammerhead.img.xz
+            out/boot.img
+            out/lk2nd-lg-hammerhead.img
+            out/sha256sums.txt
+          retention-days: 14
