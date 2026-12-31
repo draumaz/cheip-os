@@ -1,0 +1,52 @@
+From 672963cddaffc6b788f8a8be9cd933c133f5ea69 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Thu, 31 Dec 2026 15:12:44 -0800
+Subject: [PATCH] rpmsg: qcom_smd: keep the MSM8974 RPM IRQ enabled during
+ suspend
+
+An LG Nexus 5 running s2idle spends about five seconds apiece in
+the CPU PLL's suspend_noirq and MSS resume_noirq callbacks. Both
+domains use the SMD RPM transport. Its acknowledgment arrives on
+an interrupt masked by suspend_device_irqs(), so a synchronous
+power domain request can hit the five second RPM_REQUEST_TIMEOUT.
+
+Keep the RPM edge interrupt available during those phases, as in
+qcom_glink_rpm. Other SMD edges retain their current IRQ flags.
+---
+ drivers/rpmsg/qcom_smd.c | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/rpmsg/qcom_smd.c b/drivers/rpmsg/qcom_smd.c
+index 87c944d4b..b8c6c9903 100644
+--- a/drivers/rpmsg/qcom_smd.c
++++ b/drivers/rpmsg/qcom_smd.c
+@@ -1340,6 +1340,7 @@ static int qcom_smd_parse_edge(struct device *dev,
+ 			       struct device_node *node,
+ 			       struct qcom_smd_edge *edge)
+ {
++	unsigned long irq_flags = IRQF_TRIGGER_RISING;
+ 	struct device_node *syscon_np;
+ 	const char *key;
+ 	int irq;
+@@ -1416,8 +1417,16 @@ static int qcom_smd_parse_edge(struct device *dev,
+ 		goto put_node;
+ 	}
+ 
+-	ret = devm_request_irq(dev, irq,
+-			       qcom_smd_edge_intr, IRQF_TRIGGER_RISING,
++	/*
++	 * MSM8974 power domains send synchronous RPM votes from the
++	 * noirq PM callbacks. Keep the acknowledgment interrupt live,
++	 * as on the GLINK RPM transport.
++	 */
++	if (dev->parent &&
++	    of_device_is_compatible(dev_of_node(dev->parent), "qcom,msm8974-rpm-proc"))
++		irq_flags |= IRQF_NO_SUSPEND;
++
++	ret = devm_request_irq(dev, irq, qcom_smd_edge_intr, irq_flags,
+ 			       node->name, edge);
+ 	if (ret) {
+ 		dev_err(dev, "failed to request smd irq\n");
+-- 
+2.98.0
+

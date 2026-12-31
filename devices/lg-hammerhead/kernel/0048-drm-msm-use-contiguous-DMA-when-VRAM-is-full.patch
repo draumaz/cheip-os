@@ -1,0 +1,116 @@
+From a16e7a847e4120f0972582bbd9177480339991b4 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Thu, 31 Dec 2026 15:14:13 -0800
+Subject: [PATCH] drm/msm: allow contiguous allocations when the carveout is
+ full
+
+On a Nexus 5 the 192 MiB carveout can run out of contiguous ranges
+as Waydroid starts, even after purging unused objects. The resulting
+-ENOSPC errors drop frames in both the shell and Android.
+
+Adapt Cheip OS kernel/0011-msm-vram-overflow-to-cma.patch to this
+kernel. Try the fallback only for -ENOSPC after the carveout reclaim
+loop. Leave page clearing and cache maintenance on the common path.
+Track the DMA cookie for the lifetime of the buffer, including purge,
+so it can be released without removing an unallocated drm_mm node.
+
+The parameter defaults to off. Enable with msm.vram_overflow=1.
+---
+ drivers/gpu/drm/msm/msm_gem.c | 40 ++++++++++++++++++++++++++++++++---
+ drivers/gpu/drm/msm/msm_gem.h |  4 ++++
+ 2 files changed, 41 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/gpu/drm/msm/msm_gem.c b/drivers/gpu/drm/msm/msm_gem.c
+index 76d6897d7..c4118fde2 100644
+--- a/drivers/gpu/drm/msm/msm_gem.c
++++ b/drivers/gpu/drm/msm/msm_gem.c
+@@ -5,6 +5,7 @@
+  */
+ 
+ #include <linux/dma-map-ops.h>
++#include <linux/moduleparam.h>
+ #include <linux/vmalloc.h>
+ #include <linux/spinlock.h>
+ #include <linux/shmem_fs.h>
+@@ -22,10 +23,20 @@
+ #include "msm_gpu.h"
+ #include "msm_mmu.h"
+ 
++static bool vram_overflow;
++MODULE_PARM_DESC(vram_overflow, "Use contiguous DMA buffers when the VRAM carveout is full");
++module_param(vram_overflow, bool, 0644);
++
++#define VRAM_DMA_ATTRS (DMA_ATTR_NO_KERNEL_MAPPING | DMA_ATTR_WRITE_COMBINE)
++
+ static dma_addr_t physaddr(struct drm_gem_object *obj)
+ {
+ 	struct msm_gem_object *msm_obj = to_msm_bo(obj);
+ 	struct msm_drm_private *priv = obj->dev->dev_private;
++
++	if (msm_obj->cma_cookie)
++		return msm_obj->cma_paddr;
++
+ 	return (((dma_addr_t)msm_obj->vram_node->start) << PAGE_SHIFT) +
+ 			priv->vram.paddr;
+ }
+@@ -169,6 +180,23 @@ static struct page **get_pages_vram(struct drm_gem_object *obj, int npages)
+ 						 0, 0);
+ 		spin_unlock(&priv->vram.lock);
+ 	} while (ret == -ENOSPC && msm_gem_purge_vram(obj->dev, npages));
++
++	/*
++	 * MDP5 needs contiguous scanout. Use the same DMA attributes as
++	 * msm_init_vram(), after reclaim, with the VRAM lock dropped.
++	 * Keep the normal clearing and cache maintenance below.
++	 */
++	if (ret == -ENOSPC && READ_ONCE(vram_overflow)) {
++		msm_obj->cma_cookie = dma_alloc_attrs(obj->dev->dev, obj->size,
++						      &msm_obj->cma_paddr,
++						      GFP_KERNEL | __GFP_NOWARN,
++						      VRAM_DMA_ATTRS);
++		if (msm_obj->cma_cookie) {
++			drm_info_once(obj->dev, "VRAM full, using contiguous DMA buffers\n");
++			ret = 0;
++		}
++	}
++
+ 	if (ret) {
+ 		kvfree(p);
+ 		return ERR_PTR(ret);
+@@ -252,9 +280,15 @@ static void put_pages_vram(struct drm_gem_object *obj)
+ 	struct msm_gem_object *msm_obj = to_msm_bo(obj);
+ 	struct msm_drm_private *priv = obj->dev->dev_private;
+ 
+-	spin_lock(&priv->vram.lock);
+-	drm_mm_remove_node(msm_obj->vram_node);
+-	spin_unlock(&priv->vram.lock);
++	if (msm_obj->cma_cookie) {
++		dma_free_attrs(obj->dev->dev, obj->size, msm_obj->cma_cookie,
++			       msm_obj->cma_paddr, VRAM_DMA_ATTRS);
++		msm_obj->cma_cookie = NULL;
++	} else {
++		spin_lock(&priv->vram.lock);
++		drm_mm_remove_node(msm_obj->vram_node);
++		spin_unlock(&priv->vram.lock);
++	}
+ 
+ 	kvfree(msm_obj->pages);
+ }
+diff --git a/drivers/gpu/drm/msm/msm_gem.h b/drivers/gpu/drm/msm/msm_gem.h
+index 0acde68dc..c320f1c96 100644
+--- a/drivers/gpu/drm/msm/msm_gem.h
++++ b/drivers/gpu/drm/msm/msm_gem.h
+@@ -131,6 +131,10 @@ struct msm_gem_object {
+ 	 */
+ 	struct drm_mm_node *vram_node;
+ 
++	/* Separate contiguous allocation when the VRAM range is full. */
++	void *cma_cookie;
++	dma_addr_t cma_paddr;
++
+ 	char name[32]; /* Identifier to print for the debugfs files */
+ 
+ 	/* userspace metadata backchannel */
+-- 
+2.98.0
+

@@ -1,16 +1,20 @@
 #!/bin/sh
-# Suspend-to-idle for the Google Nexus 5 (lg-hammerhead), for Cheip OS's
-# automatic sleep. Adapted from devices/samsung-mondrianwifi (same MSM8974).
+# Manual suspend-to-idle test for the Google Nexus 5 (lg-hammerhead).
+# Adapted from devices/samsung-mondrianwifi (same MSM8974).
 #
-#   cheip-sleep SECONDS   sleep at most SECONDS (0: no limit), if nothing
-#                         below needs the phone awake. Run as root.
+#   hammerhead-sleep-test SECONDS   request an RTC wake after SECONDS
+#   (0 leaves the RTC alone). Resume itself takes additional time. Run as root.
 #
 # /var/lib/cheip/no-sleep       never sleep
 # /var/lib/cheip/sleep-plugged  sleep even with a cable in (testing)
 LOG=/var/log/cheip-sleep.log
 RTC=/sys/class/rtc/rtc0
+usage() { echo "usage: ${0##*/} SECONDS" >&2; exit 2; }
 secs=${1:-}
-case "$secs" in ""|*[!0-9]*) echo "usage: cheip-sleep SECONDS" >&2; exit 2 ;; esac
+# wakealarm parses a leading zero as octal. Only a literal 0 should
+# skip arming the RTC, even if the argument is too large for the shell.
+case "$secs" in ""|*[!0-9]*|0?*) usage ;; esac
+[ "$#" = 1 ] && [ "$secs" -ge 0 ] 2>/dev/null || usage
 
 note() {
 	[ "$(stat -c %s "$LOG" 2>/dev/null || echo 0)" -lt 200000 ] || : > "$LOG"
@@ -53,19 +57,36 @@ done
 
 ! pidof apk >/dev/null || no "packages are being installed"
 
-echo 0 > "$RTC/wakealarm" 2>/dev/null
-if [ "$secs" -gt 0 ]; then
+# A timer or another service may already own the RTC alarm.
+clear_alarm() {
+	if [ -n "$alarm" ] && [ "$(cat "$RTC/wakealarm")" = "$alarm" ]; then
+		echo 0 > "$RTC/wakealarm"
+	fi
+}
+if [ "$secs" != 0 ]; then
+	alarm=$(cat "$RTC/wakealarm") || no "cannot read the wake-up alarm"
+	[ -z "$alarm" ] || no "RTC alarm already set"
 	echo "+$secs" > "$RTC/wakealarm" || no "cannot set the wake-up alarm"
+	alarm=$(cat "$RTC/wakealarm") || no "cannot check the wake-up alarm"
+	[ -n "$alarm" ] || no "wake-up alarm already expired"
+	trap clear_alarm EXIT
 fi
 
-echo "$count" > /sys/power/wakeup_count 2>/dev/null || { echo 0 > "$RTC/wakealarm"; no "a wake-up event just came"; }
+echo "$count" > /sys/power/wakeup_count 2>/dev/null || no "a wake-up event just came"
 rm -f /run/cheip-sleep-why
 before=$(cat "$RTC/since_epoch")
-note "sleeping (at most ${secs} s)"
+note "sleeping (RTC request ${secs} s)"
 sync
 echo freeze > /sys/power/state
 status=$?
 slept=$(($(cat "$RTC/since_epoch") - before))
-echo 0 > "$RTC/wakealarm" 2>/dev/null
+# DRM unblanks the panel even for an RTC wake. Keep the backlight off
+# while Cheip is asleep, but let a simultaneous power-key press win.
+bl=/sys/class/backlight/lcd-backlight/bl_power
+if [ "$status" = 0 ] && [ -e /run/cheip-screen-off ] && [ "$(cat "$bl")" = 0 ]; then
+	echo 4 > "$bl"
+	sleep 0.3
+	[ -e /run/cheip-screen-off ] || echo 0 > "$bl"
+fi
 note "awake after ${slept} s (status $status), battery $(cat /sys/class/power_supply/*/capacity 2>/dev/null | head -n 1)%"
 exit $status

@@ -20,23 +20,26 @@
     "cpufreq",
     "rotation",
     "vibration",
-    "audio"
+    "audio",
+    "microphone",
+    "suspend",
+    "android-apps"
   ],
   "missing": [
     "modem",
     "camera",
-    "suspend",
     "headphones",
-    "android-apps"
+    "automatic-sleep"
   ],
   "install": "emmc",
-  "notes": "Unofficial D820 test on Cheip OS 0.6.48, Linux 6.16.12 and Mesa 26.3.3. Install lk2nd to boot and the OS image to userdata. Earlier D821 results are from 0.6.34. See README for hardware checks and individually installed fixes.",
+  "notes": "Unofficial D820 test on Cheip OS 0.6.48 with Linux 6.16.12 up to local build #32 and Mesa 26.3.3. The fixes were installed individually. Earlier D821 results are from 0.6.34. Install lk2nd to boot and the OS image to userdata. See README for test coverage.",
   "known_issues": [
     "Wired jack switching passed a simulation only. No physical headphone test.",
     "Bluetooth discovery tested on D820. Pairing and Bluetooth audio untested.",
     "No cellular service or camera verified. Earpiece tested via ALSA only.",
     "Battery temperature unavailable. USB input limited to 500 mA during tests. The battery can drain under load.",
-    "Automatic sleep disabled. The D820 woke from s2idle with a black display, SDIO timeouts and a compass read failure.",
-    "Waydroid installed Aurora Store. A later launch stalled at 128 MB VRAM. End-to-end interaction remains unverified."
+    "Manual s2idle with RTC wake verified, including screen and touch after unplugged sleep. Automatic sleep is disabled. Deep suspend and power consumption are untested.",
+    "Three consecutive warm reboots passed on #32. Earlier experimental boots with changes to touchscreen timing or graphics memory stalled before USB came up.",
+    "Aurora Store opened from Cheip. The patched kernel passed a launch and focus test without the previous graphics allocation errors. Sign-in, other Android apps and sustained graphics loads are untested."
   ]
 }

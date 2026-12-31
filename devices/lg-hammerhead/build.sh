@@ -11,7 +11,7 @@ if [ ! -d "$LK2ND_DIR/.git" ]; then
 fi
 
 make -C "$LK2ND_DIR" -j"$(nproc)" TOOLCHAIN_PREFIX=arm-none-eabi- \
-	LK2ND_QCDTBS="" LK2ND_RAMOOPS_DEFAULT="always" lk2nd-msm8974
+	LK2ND_QCDTBS="" lk2nd-msm8974
 
 mkdir -p "$OUT"
 cp "$LK2ND_DIR/build-lk2nd-msm8974/lk2nd.img" "$OUT/lk2nd-lg-hammerhead.img"

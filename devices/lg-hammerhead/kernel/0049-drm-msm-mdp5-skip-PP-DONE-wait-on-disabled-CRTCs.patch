@@ -1,0 +1,40 @@
+From e1781d8753bb533cbc286ca6cc8f04af3d74a201 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Thu, 31 Dec 2026 15:30:26 -0800
+Subject: [PATCH] drm/msm/mdp5: skip the PP_DONE wait on disabled CRTCs
+
+On the Nexus 5, tracing a command mode suspend and resume shows
+a 53 ms timeout after mdp5_crtc_atomic_disable() and another 52 ms
+wait before mdp5_crtc_atomic_enable(). The PP_DONE interrupt is
+unregistered throughout this interval. The first commit after
+enabling the CRTC signals completion normally.
+
+Use the driver's enabled state to skip these waits, including the
+first wait at boot. The new DRM state can already be active while
+the hardware is still disabled. Keep waiting for all active transfers.
+---
+ drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c b/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
+index 0f653e62b..e1014de92 100644
+--- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
++++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
+@@ -1221,6 +1221,14 @@ static void mdp5_crtc_wait_for_pp_done(struct drm_crtc *crtc)
+ 	struct mdp5_crtc_state *mdp5_cstate = to_mdp5_crtc_state(crtc->state);
+ 	int ret;
+ 
++	/*
++	 * Commit tail waits before and after modesetting. There is no
++	 * PP_DONE interrupt between atomic_disable and atomic_enable,
++	 * including the wait before the first enable.
++	 */
++	if (!mdp5_crtc->enabled)
++		return;
++
+ 	ret = wait_for_completion_timeout(&mdp5_crtc->pp_completion,
+ 						msecs_to_jiffies(50));
+ 	if (ret == 0)
+-- 
+2.98.0
+

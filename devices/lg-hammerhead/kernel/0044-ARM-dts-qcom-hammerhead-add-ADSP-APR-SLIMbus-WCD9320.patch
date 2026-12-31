@@ -1,4 +1,4 @@
-From c0ec3681a3dc1b301d24ee9506c742163258d0a8 Mon Sep 17 00:00:00 2001
+From 2c7802bce082a68002872233759ad6e33f89240d Mon Sep 17 00:00:00 2001
 From: test <test@test>
 Date: Thu, 31 Dec 2026 03:51:41 -0800
 Subject: [PATCH] ARM: dts: qcom: hammerhead: add ADSP/APR, SLIMbus WCD9320 and
@@ -10,12 +10,32 @@ on PM8941 gpio15, buck S2, tx/rx/io S3), and the qcom,msm8974-sndcard
 sound card (model "Nexus5", hp-det gpio65 active low, AMIC1/2/3).
 
 Link the MAX17048 to the BQ24192 so the gauge can report charge status.
+
+Keep the BCM4339 powered when brcmfmac requests MMC_PM_KEEP_POWER.
+Declare the MPU6515 main supply as well as its I/O supply so lvs1
+remains enabled while the sensor sleeps. These address SDIO timeouts
+and a failed MPU resume observed after s2idle on a D820.
+
+The SMMU can probe before RPMCC. Preparing its orphaned 3D clock
+makes the clock framework try to enable the gate to reparent it
+when the power domain is already off. This leaves the parent enable
+count unbalanced at suspend. Specify the gate's existing parent on
+the SMMU so its probe waits for both clock providers.
+
+Keep the RMI4 supplies on together. Cycling them during suspend
+leaves the PLG218 unresponsive to I2C on resume, even with a 400 ms
+startup delay. The driver still puts F01 into sensor sleep. LVS3
+also supplies DSI.
+
+The IMU and Wi-Fi changes follow Erik Peterson's hammerhead series.
+
+Link: https://lore.kernel.org/r/20261222-b4-hammerhead-imu-mount-matrix-v3-0-46aa9bf73c9d@enser.io
 ---
- .../qcom-msm8974-lge-nexus5-hammerhead.dts    | 239 ++++++++++++++++++
- 1 file changed, 239 insertions(+)
+ .../qcom-msm8974-lge-nexus5-hammerhead.dts    | 252 +++++++++++++++++-
+ 1 file changed, 251 insertions(+), 1 deletion(-)
 
 diff --git a/arch/arm/boot/dts/qcom/qcom-msm8974-lge-nexus5-hammerhead.dts b/arch/arm/boot/dts/qcom/qcom-msm8974-lge-nexus5-hammerhead.dts
-index 0d9a7230e..81e74b591 100644
+index 0d9a7230e..eea0fd52e 100644
 --- a/arch/arm/boot/dts/qcom/qcom-msm8974-lge-nexus5-hammerhead.dts
 +++ b/arch/arm/boot/dts/qcom/qcom-msm8974-lge-nexus5-hammerhead.dts
 @@ -5,6 +5,9 @@
@@ -36,7 +56,55 @@ index 0d9a7230e..81e74b591 100644
  		reg = <0x36>;
  
  		maxim,double-soc;
-@@ -1459,3 +1463,238 @@ &tsens {
+@@ -208,6 +212,7 @@ mpu6515@68 {
+ 		compatible = "invensense,mpu6515";
+ 		reg = <0x68>;
+ 		interrupts-extended = <&tlmm 73 IRQ_TYPE_EDGE_FALLING>;
++		vdd-supply = <&pm8941_lvs1>;
+ 		vddio-supply = <&pm8941_lvs1>;
+ 
+ 		pinctrl-names = "default";
+@@ -550,6 +555,8 @@ pm8941_l21: l21 {
+ 		pm8941_l22: l22 {
+ 			regulator-min-microvolt = <3000000>;
+ 			regulator-max-microvolt = <3300000>;
++			/* Keep the RMI4 controller in sensor sleep across suspend. */
++			regulator-always-on;
+ 		};
+ 
+ 		pm8941_l23: l23 {
+@@ -564,7 +571,10 @@ pm8941_l24: l24 {
+ 		};
+ 
+ 		pm8941_lvs1: lvs1 {};
+-		pm8941_lvs3: lvs3 {};
++		pm8941_lvs3: lvs3 {
++			/* RMI4 I/O shares this rail with DSI. Keep it on with L22. */
++			regulator-always-on;
++		};
+ 	};
+ };
+ 
+@@ -586,6 +596,7 @@ &sdhc_2 {
+ 	vmmc-supply = <&vreg_wlan>;
+ 	vqmmc-supply = <&pm8941_s3>;
+ 	non-removable;
++	keep-power-in-suspend;
+ 
+ 	pinctrl-names = "default", "sleep";
+ 	pinctrl-0 = <&sdc2_on>;
+@@ -1444,6 +1455,10 @@ vdd_apc: regulator {
+  * (kgsl_iommu node).
+  */
+ &gpu_smmu {
++	/* Wait for the RPM parent before the SMMU prepares the 3D gate. */
++	assigned-clocks = <&mmcc OXILI_GFX3D_CLK>;
++	assigned-clock-parents = <&rpmcc RPM_SMD_GFX3D_CLK_SRC>;
++
+ 	qcom,iommu-bfb-regs = <0x204c 0x2050 0x2514 0x2540 0x256c 0x20ac
+ 			       0x215c 0x220c 0x2314 0x2394 0x2414 0x2008>;
+ 	qcom,iommu-bfb-data = <0x3 0x0 0x4 0x10 0x0 0x0
+@@ -1459,3 +1474,238 @@ &tsens {
  	/delete-property/ interrupts;
  	/delete-property/ interrupt-names;
  };
