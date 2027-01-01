@@ -59,9 +59,14 @@ fn main() -> Result<(), slint::PlatformError> {
     let _state = controller::wire(&ui, store, chrono::Local::now().naive_local(), true);
     let _timers = controller::start_timers(&ui, &_state);
     // Tasti volume e accensione dal kernel
-    cheip_shell::keys::listen(|k| {
+    let dispatch_key = |k| {
         let _ = slint::invoke_from_event_loop(move || controller::on_key(k));
-    });
+    };
+    cheip_shell::keys::listen(dispatch_key);
+    #[cfg(feature = "native")]
+    if let Ok(listen) = cheip_shell::keys::listen_home_button(dispatch_key) {
+        ui.on_listen_home_button(listen);
+    }
     // the phone's own Home and Back keys: navigation may leave the screen
     ui.global::<cheip_shell::Sys>().set_has_nav_keys(cheip_shell::keys::has_nav_keys());
     // LinuxKMS paints before dispatching the first queued callback. Keep the

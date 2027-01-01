@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Setup, Calc, Style, Clock, Sys, Shell, Cal, Notes, Cam, Remote, Phone, Msg, Web, Files, Settings, ScreenId, AppEntry, NotifItem, ToggleItem, RecentItem, DayCell, EventItem, NoteItem, CallRow, ContactRow, NumberRow, ThreadRow, Bubble, WebBlock, TabRow, LogSection, FileRow, WifiRow, CatRow, AlarmRow, CityRow, LapRow, SRow, Swatch, StoreG, DetoxG, WebG, Audio, Radio, Weather, AppOpts, Pick, SimG, MailG } from "data.slint";
+import { Setup, Calc, Style, Clock, Sys, Shell, Cal, Notes, Cam, Remote, Phone, Msg, Web, Files, Settings, ScreenId, AppEntry, NotifItem, ToggleItem, RecentItem, DayCell, EventItem, NoteItem, CallRow, ContactRow, NumberRow, ThreadRow, Bubble, WebBlock, TabRow, LogSection, FileRow, WifiRow, CatRow, AlarmRow, CityRow, LapRow, SRow, Swatch, StoreG, DetoxG, WebG, Audio, Radio, Weather, AppOpts, Pick, ShareG, SimG, MailG } from "data.slint";
 import { LockScreen, HomeScreen, ControlsPanel, SwitcherScreen } from "screens.slint";
 import { CalendarApp, NotesApp, CameraApp, WlView } from "apps.slint";
 import { PhoneApp, CallOverlay } from "phone.slint";
@@ -173,14 +173,71 @@ export component AppWindow inherits Window {
     property <bool> web-full: Shell.app-open && Shell.wl-app && (Shell.app-id == "browser" ? WebG.full : Shell.wl-full);
     property <length> side-w: root.land && root.height < 600px && Sys.nav-buttons && root.unlocked && !root.kb-open ? 48px : 0px;
     property <length> nav-h: Sys.nav-buttons && root.side-w == 0px ? 40px : 0px;
-    // navigation on the phone's own keys (Settings > System navigation): no
-    // gesture bar and no edge swipes, the whole screen for the apps
-    property <bool> hw-nav: Sys.nav-keys && Sys.has-nav-keys;
+    callback listen-home-button(bool);
+    changed accepts-home-button => { root.listen-home-button(root.accepts-home-button); }
+    out property <bool> accepts-home-button: Sys.home-button-active && root.awake && root.unlocked
+        && !boot.covering && !root.prepare-scenes && !Shell.power-menu && Shell.powering == ""
+        && !SimG.shown && !Phone.in-call && !Phone.incoming && !root.nova-call-overlay && !Clock.ringing;
+    property <bool> nova-call-bar: Nova.call-on && Nova.call-state != 6 && !Nova.call-full
+        && (Nova.call-small || (Nova.call-state == 0 && Nova.call-incoming && root.unlocked && Shell.app-id != "novagram" && !Shell.screen-off));
+    property <bool> nova-call-overlay: Nova.call-on && !root.nova-call-bar
+        && !(Nova.call-state == 6 && !Nova.call-full && Nova.call-incoming);
     // Space at the bottom taken by the keyboard or the navigation buttons
     property <length> bottom-h: root.kb-open ? root.kb-h + (root.unlocked ? root.nav-h : 0px) : (root.unlocked ? root.nav-h : 0px);
 
-    // Auto-rotate: the whole interface turns into its new orientation
-    // (the screen itself is turned by the backend, this is the animation)
+    // Sheets that sit above both the launcher and Recents.
+    function dismiss-sheets() {
+        Shell.quick-reply-open = false;
+        ShareG.open = false;
+        if (Clock.city-mode == 2) { Clock.city-picking = false; }
+        Shell.controls-open = false;
+        AppOpts.open = false;
+        Shell.widget-picker = false;
+        Sys.hero-sheet = false;
+        Sys.w-style-sheet = false;
+        Shell.folder-open = false;
+        DetoxG.picking = false;
+        WebG.home-sheet = false;
+        if (Pick.open) { Pick.cancel(); }
+        WebG.menu-open = false;
+        WebG.tabs-open = false;
+        WebG.editing = false;
+        Shell.volume-hud = false;
+    }
+
+    public function hw-home() {
+        root.dismiss-sheets();
+        Shell.close-app();
+        Shell.searching = false;
+        Shell.edit-mode = false;
+        Shell.screen = ScreenId.home;
+    }
+
+    public function home-button-back() {
+        if (Shell.volume-hud) { Shell.volume-hud = false; return; }
+        if (root.kb-open && !Shell.controls-open) {
+            kb-sink.focus();
+            Shell.wl-kb = false;
+            return;
+        }
+        if (Clock.city-picking && Clock.city-mode == 2) { Clock.city-picking = false; return; }
+        if (ShareG.open) { ShareG.open = false; return; }
+        if (Pick.open) { Pick.cancel(); return; }
+        if (Shell.quick-reply-open) { Shell.quick-reply-open = false; return; }
+        if (Shell.controls-open) { Shell.controls-open = false; return; }
+        if (Shell.widget-picker) { Shell.widget-picker = false; return; }
+        if (Sys.hero-sheet) { Sys.hero-sheet = false; return; }
+        if (Sys.w-style-sheet) { Sys.w-style-sheet = false; return; }
+        if (DetoxG.picking) { DetoxG.picking = false; return; }
+        if (WebG.home-sheet) { WebG.home-sheet = false; return; }
+        rotwrap.go-back();
+    }
+
+    public function home-button-recents() {
+        root.dismiss-sheets();
+        if (Shell.screen != ScreenId.switcher) { rotwrap.into-switcher(); }
+    }
+
     // hardware Back and Menu keys (Galaxy S4): as the navigation buttons
     public function hw-back() { rotwrap.go-back(); }
     public function hw-recents() {
@@ -189,6 +246,7 @@ export component AppWindow inherits Window {
         else { rotwrap.into-switcher(); }
     }
 
+    // Auto-rotate the whole interface into its new orientation.
     Rectangle {
     width: root.width; height: root.height;
     transform-rotation: Shell.rot-from * 1deg;
@@ -583,13 +641,13 @@ export component AppWindow inherits Window {
     }
 
     // Gesture mode: swipe in from the left or right edge = back
-    if root.unlocked && !root.kb-open && !Sys.nav-buttons && !root.hw-nav: TouchArea {
+    if root.unlocked && !root.kb-open && Sys.gesture-nav: TouchArea {
         x: 0; width: 18px; y: 60px; height: root.height - 120px;
         pointer-event(ev) => {
             if (ev.kind == PointerEventKind.up && self.mouse-x - self.pressed-x > 70px) { rotwrap.go-back(); }
         }
     }
-    if root.unlocked && !root.kb-open && !Sys.nav-buttons && !root.hw-nav: TouchArea {
+    if root.unlocked && !root.kb-open && Sys.gesture-nav: TouchArea {
         x: root.width - 18px; width: 18px; y: 60px; height: root.height - 120px;
         pointer-event(ev) => {
             if (ev.kind == PointerEventKind.up && self.pressed-x - self.mouse-x > 70px) { rotwrap.go-back(); }
@@ -598,7 +656,7 @@ export component AppWindow inherits Window {
 
     // Gesture navigation (chosen in Settings): short swipe up = home, long = recents.
     // Lite: the app does not follow the finger, the gesture is judged on release
-    if root.unlocked && !Sys.nav-buttons && !root.hw-nav: gbar := Rectangle {
+    if root.unlocked && Sys.gesture-nav: gbar := Rectangle {
         // a turned phone is only 360 px tall: a slightly taller strip than
         // upright and a shorter swipe for the recent apps (170 px was half
         // the screen). Not more: at 84 px it took every scroll that began in
@@ -655,14 +713,7 @@ export component AppWindow inherits Window {
                         Shell.controls-open = false;
                         rotwrap.into-switcher();
                     } else if (d > (root.width > root.height ? 26px : 40px) || fling) {
-                        Shell.controls-open = false;
-                        // an app's info page over the home goes too
-                        // home: every sheet and popup over the home or an app goes too
-                        AppOpts.open = false; Shell.widget-picker = false; Sys.hero-sheet = false; Sys.w-style-sheet = false; Shell.folder-open = false; DetoxG.picking = false; WebG.home-sheet = false; if (Pick.open) { Pick.cancel(); } WebG.menu-open = false; WebG.tabs-open = false; WebG.editing = false; Shell.volume-hud = false;
-                        Shell.close-app();
-                        Shell.searching = false;
-                        Shell.edit-mode = false;
-                        Shell.screen = ScreenId.home;
+                        root.hw-home();
                     }
                     Shell.close-drag = 0px;
                     parent.d = 0px;
@@ -691,15 +742,7 @@ export component AppWindow inherits Window {
             NavKey {
                 kind: 1; height: 56px;
                 tint: Shell.app-open || Shell.controls-open ? Theme.on-surface : Style.wp-ink;
-                tap => {
-                    Shell.controls-open = false;
-                    // home: every sheet and popup over the home or an app goes too
-                    AppOpts.open = false; Shell.widget-picker = false; Sys.hero-sheet = false; Sys.w-style-sheet = false; Shell.folder-open = false; DetoxG.picking = false; WebG.home-sheet = false; if (Pick.open) { Pick.cancel(); } WebG.menu-open = false; WebG.tabs-open = false; WebG.editing = false; Shell.volume-hud = false;
-                    Shell.close-app();
-                    Shell.searching = false;
-                    Shell.edit-mode = false;
-                    Shell.screen = ScreenId.home;
-                }
+                tap => { root.hw-home(); }
             }
             NavKey {
                 kind: 0; height: 56px;
@@ -726,15 +769,7 @@ export component AppWindow inherits Window {
                 fixed: root.land;
                 kind: 1;
                 tint: Shell.app-open || Shell.controls-open ? Theme.on-surface : Style.wp-ink;
-                tap => {
-                    Shell.controls-open = false;
-                    // home: every sheet and popup over the home or an app goes too
-                    AppOpts.open = false; Shell.widget-picker = false; Sys.hero-sheet = false; Sys.w-style-sheet = false; Shell.folder-open = false; DetoxG.picking = false; WebG.home-sheet = false; if (Pick.open) { Pick.cancel(); } WebG.menu-open = false; WebG.tabs-open = false; WebG.editing = false; Shell.volume-hud = false;
-                    Shell.close-app();
-                    Shell.searching = false;
-                    Shell.edit-mode = false;
-                    Shell.screen = ScreenId.home;
-                }
+                tap => { root.hw-home(); }
             }
             NavKey {
                 fixed: root.land;
@@ -934,8 +969,8 @@ export component AppWindow inherits Window {
     // a Telegram call (Novagram), over everything like a phone call
     // in another app with the phone unlocked, a call coming in is a card
     // from the top; shrunk, a call going on is a green line
-    if Nova.call-on && !(Nova.call-on && Nova.call-state != 6 && !Nova.call-full && (Nova.call-small || (Nova.call-state == 0 && Nova.call-incoming && Shell.screen != ScreenId.lock && Shell.app-id != "novagram" && !Shell.screen-off))) && !(Nova.call-state == 6 && !Nova.call-full && Nova.call-incoming): NovaCall { width: root.width; height: root.height; }
-    if Nova.call-on && Nova.call-state != 6 && !Nova.call-full && (Nova.call-small || (Nova.call-state == 0 && Nova.call-incoming && Shell.screen != ScreenId.lock && Shell.app-id != "novagram" && !Shell.screen-off)): NovaCallBar { width: root.width; height: 130px; }
+    if root.nova-call-overlay: NovaCall { width: root.width; height: root.height; }
+    if root.nova-call-bar: NovaCallBar { width: root.width; height: 130px; }
 
     // Snackbar
     // a compact dark pill that fits its text (two lines at most), the same

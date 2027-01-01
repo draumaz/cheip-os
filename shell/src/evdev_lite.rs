@@ -47,6 +47,12 @@ pub struct Device {
     file: File,
 }
 
+impl AsRawFd for Device {
+    fn as_raw_fd(&self) -> std::os::fd::RawFd {
+        self.file.as_raw_fd()
+    }
+}
+
 /// All /dev/input/event* devices we can open.
 pub fn enumerate() -> Vec<Device> {
     let Ok(dir) = std::fs::read_dir("/dev/input") else { return vec![] };
@@ -72,6 +78,31 @@ pub fn enumerate() -> Vec<Device> {
 }
 
 impl Device {
+    /// Query the name on the opened descriptor. Event numbers can change
+    /// between reading sysfs and opening the device during hotplug.
+    pub fn name(&self) -> Option<String> {
+        let mut buf = [0u8; 128];
+        let req = ioc(2, 0x06, buf.len()); // EVIOCGNAME
+        let n = unsafe { libc::ioctl(self.file.as_raw_fd(), req as _, buf.as_mut_ptr()) };
+        if n <= 0 { return None; }
+        let end = buf.iter().position(|b| *b == 0).unwrap_or(buf.len());
+        std::str::from_utf8(&buf[..end]).ok().map(str::to_owned)
+    }
+
+    /// Open a single named event device read-only without waking other inputs.
+    pub fn named(name: &str) -> Option<Self> {
+        std::fs::read_dir("/sys/class/input").ok()?.flatten().find_map(|entry| {
+            let node = entry.file_name();
+            if !node.as_encoded_bytes().starts_with(b"event")
+                || std::fs::read_to_string(entry.path().join("device/name")).ok()?.trim_end() != name
+            {
+                return None;
+            }
+            let dev = Self { file: File::open(std::path::Path::new("/dev/input").join(node)).ok()? };
+            (dev.name().as_deref() == Some(name)).then_some(dev)
+        })
+    }
+
     fn bits(&self, ev: u16) -> Vec<u8> {
         let mut buf = vec![0u8; 96];
         // EVIOCGBIT(ev, len)

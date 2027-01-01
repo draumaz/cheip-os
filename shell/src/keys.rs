@@ -1,6 +1,11 @@
 //! Tasti fisici del telefono (volume e accensione) letti da evdev,
 //! in un thread: i Lumia li espongono come gpio-keys o pm8941-pwrkey.
 
+mod home_button;
+pub use home_button::HomeGesture;
+#[cfg(feature = "native")]
+pub use home_button::listen_home_button;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Key {
     VolumeUp,
@@ -16,6 +21,9 @@ pub enum Key {
     /// Hardware Menu / recent apps key (KEY_MENU, KEY_APPSELECT): the app
     /// switcher, as the recents button
     Recents,
+    /// A single touch-sensitive Home button with firmware-classified gestures.
+    HomeButton(HomeGesture),
+    HomeButtonAvailable(bool),
 }
 
 /// Power held right now (the keys sit on two input devices: the combo for a
@@ -131,6 +139,11 @@ pub fn listen<F: Fn(Key) + Send + Sync + Clone + 'static>(on_key: F) {
     touch_activity();
     let (mut home, mut back) = (false, false);
     for mut dev in enumerate() {
+        // OneNav also sends contact notifications. Those must not reset the
+        // screen timeout while this mode is off or fire a second action.
+        if dev.name().as_deref().is_some_and(home_button::is_button) {
+            continue;
+        }
         // a keyboard's Home is a text key, not the phone's
         if !dev.has_key(KEY_A) {
             home |= dev.has_key(KEY_HOME) || dev.has_key(KEY_HOMEPAGE);

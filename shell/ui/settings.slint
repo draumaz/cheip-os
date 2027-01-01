@@ -170,11 +170,17 @@ component Page inherits Rectangle {
 
 component RadioRow inherits GroupItem {
     in property <string> label;
+    in property <string> detail;
     in property <bool> on;
     callback clicked();
-    height: 60px;
+    height: max(60px, labels.preferred-height + 24px);
     pressed: ta.pressed;
-    Text { x: 20px; width: parent.width - 80px; height: parent.height; text: root.label; color: Theme.on-surface; font-family: Theme.body; font-size: 17px; vertical-alignment: center; overflow: elide; }
+    labels := VerticalLayout {
+        x: 20px; width: parent.width - 80px; height: parent.height;
+        alignment: center; spacing: 2px;
+        Text { text: root.label; color: Theme.on-surface; font-family: Theme.body; font-size: 17px; overflow: elide; }
+        if root.detail != "": Text { text: root.detail; color: Theme.on-surface-variant; font-family: Theme.body; font-size: 14px; wrap: word-wrap; }
+    }
     Rectangle {
         x: parent.width - 48px; width: 24px; height: 24px; border-radius: 12px;
         border-width: 2px; border-color: root.on ? Theme.primary : Theme.on-surface-variant;
@@ -743,7 +749,13 @@ export component SettingsApp inherits Rectangle {
         MainRow { last: true; icon: Icons.nightlight-f; hue: 1; label: @tr("Night Light settings"); detail: @tr("Intensity and schedule"); clicked => { Settings.row-clicked("nav:nightlight"); } }
         Header { text: @tr("System navigation"); }
         RadioRow { first: true; label: @tr("3-button navigation"); on: Sys.nav-buttons; clicked => { Sys.pref("nav_buttons", 1); } }
-        RadioRow { label: @tr("Gesture navigation"); on: !Sys.nav-buttons && !(Sys.nav-keys && Sys.has-nav-keys); clicked => { Sys.pref("nav_buttons", 0); } }
+        RadioRow { label: @tr("Gesture navigation"); on: Sys.gesture-nav; clicked => { Sys.pref("nav_buttons", 0); } }
+        if Sys.has-home-button: RadioRow {
+            label: @tr("Home button");
+            detail: @tr("Tap for Home, hold for Recents, or swipe left or right to go back.");
+            on: Sys.home-button-active;
+            clicked => { Sys.pref("nav_buttons", 3); }
+        }
         // the phone's own Home and Back keys, where it has them: nothing on the screen
         if Sys.has-nav-keys: RadioRow { label: @tr("Hardware keys"); on: Sys.nav-keys; clicked => { Sys.pref("nav_buttons", 2); } }
         MainRow { last: true; icon: Icons.gesture-f; hue: 3; label: @tr("Gestures"); detail: @tr("What pressing power twice opens"); clicked => { Settings.row-clicked("nav:gestures"); } }

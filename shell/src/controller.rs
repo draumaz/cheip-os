@@ -817,10 +817,35 @@ pub fn take_screenshot(ui: &AppWindow) {
     });
 }
 
+#[cfg(all(test, any(feature = "device", feature = "desktop", feature = "screens")))]
+mod home_button_tests;
+
 pub fn on_key(k: crate::keys::Key) {
     let (Some(ui), Some(st)) = (ui_handle(), shared()) else { return };
     let mut s = st.borrow_mut();
     match k {
+        crate::keys::Key::HomeButtonAvailable(available) => {
+            drop(s);
+            ui.global::<Sys>().set_has_home_button(available);
+            crate::ctl_settings::refresh_navigation(&ui);
+        }
+        crate::keys::Key::HomeButton(gesture) => {
+            use crate::keys::HomeGesture;
+            if s.screen_off || !ui.get_accepts_home_button() {
+                return;
+            }
+            let live = s.live;
+            drop(s);
+            crate::keys::touch_activity();
+            if live {
+                touch_feedback(&ui, false);
+            }
+            match gesture {
+                HomeGesture::Tap => ui.invoke_hw_home(),
+                HomeGesture::Hold => ui.invoke_home_button_recents(),
+                HomeGesture::Swipe => ui.invoke_home_button_back(),
+            }
+        }
         crate::keys::Key::Screenshot => {
             drop(s);
             take_screenshot(&ui);
@@ -2856,11 +2881,15 @@ fn install_update(ui: &AppWindow, live: bool) {
 
 // ---------- collegamento ----------
 
-fn touch_feedback(ui: &AppWindow, typing: bool) {
+fn touch_feedback_ms(ui: &AppWindow, typing: bool) -> Option<u16> {
     let sys = ui.global::<Sys>();
     let enabled = if typing { sys.get_kbd_vibrate() } else { sys.get_touch_vib() };
-    if enabled && !sys.get_haptics_paused() {
-        crate::feedback::vibrate(crate::feedback::touch_ms(sys.get_touch_strength(), typing));
+    (enabled && !sys.get_haptics_paused()).then(|| crate::feedback::touch_ms(sys.get_touch_strength(), typing))
+}
+
+fn touch_feedback(ui: &AppWindow, typing: bool) {
+    if let Some(ms) = touch_feedback_ms(ui, typing) {
+        crate::feedback::vibrate(ms);
     }
 }
 
@@ -2881,10 +2910,11 @@ fn set_pref_ui(ui: &AppWindow, k: &str, v: i32) {
         "saver_auto" => s.set_saver_auto(v),
         "standby_clean" => s.set_standby_clean(v != 0),
         "low_warn" => s.set_low_warn(v),
-        // 1 the three buttons, 2 the phone's own keys, 0 gestures
+        // 0 gestures, 1 three buttons, 2 discrete hardware keys, 3 touch-sensitive Home
         "nav_buttons" => {
-            s.set_nav_buttons(v != 0 && v != 2);
+            s.set_nav_buttons(v == 1);
             s.set_nav_keys(v == 2);
+            s.set_nav_home_button(v == 3);
         }
         "w_show" => s.set_w_show(v != 0),
         // the widgets' look, saved as whole percents

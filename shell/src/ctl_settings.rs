@@ -757,7 +757,9 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
             sw("x:autobright", "Adaptive brightness", if hw().light { "Follows the light around you" } else { "Bright by day, dim at night" }, pb(st, "autobright", false)),
             if hw().accel || !st.live { sw("x:autorotate", "Auto-rotate screen", crate::system::dev_str("Apps turn with the phone, the home stays upright"), pb(st, "autorotate", false)) } else { off("Auto-rotate screen", "Needs a sensor driver") },
             nav("nav:nightlight", "Night Light", &night_label(st), i.get_nightlight_f()),
-            val("", "System navigation", "3-button or gesture navigation"),
+            val("", "System navigation", if ui.global::<Sys>().get_has_home_button() {
+                "3-button, gesture or Home button navigation"
+            } else { "3-button or gesture navigation" }),
             nav("nav:gestures", "Gestures", "What pressing power twice opens", i.get_gesture_f()),
             {
                 let d = ui.global::<Sys>().get_display_size().clamp(0, 2);
@@ -926,8 +928,13 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
             let mut v = vec![
                 h("System navigation"),
                 radio("navbtn:1", "3-button navigation", y.get_nav_buttons()),
-                radio("navbtn:0", "Gesture navigation", !y.get_nav_buttons() && !keys),
+                radio("navbtn:0", "Gesture navigation", y.get_gesture_nav()),
             ];
+            if y.get_has_home_button() {
+                v.push(row(5, "navbtn:3", "Home button",
+                    "Tap for Home, hold for Recents, or swipe left or right to go back.",
+                    "".into(), y.get_home_button_active(), 0.0));
+            }
             // the phone's own Home and Back keys, where it has them
             if y.get_has_nav_keys() {
                 v.push(radio("navbtn:2", "Hardware keys", keys));
@@ -1169,6 +1176,13 @@ pub fn refresh(ui: &AppWindow) {
         if let Ok(s) = st.try_borrow() {
             show(ui, &s);
         }
+    }
+}
+
+// The generic Gestures page has a row model. Display binds to Sys directly.
+pub fn refresh_navigation(ui: &AppWindow) {
+    if STACK.with(|s| s.borrow().last().is_some_and(|p| p == "gestures")) {
+        refresh(ui);
     }
 }
 

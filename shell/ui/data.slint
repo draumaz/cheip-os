@@ -131,6 +131,12 @@ export global Sys {
     // otherwise
     in-out property <bool> nav-keys: false;
     in-out property <bool> has-nav-keys: false;
+    // Keep the selection across service restarts. Show gestures again as
+    // soon as the one-button input disappears, even with a saved preference.
+    in-out property <bool> nav-home-button: false;
+    in-out property <bool> has-home-button: false;
+    out property <bool> home-button-active: nav-home-button && has-home-button;
+    out property <bool> gesture-nav: !nav-buttons && !(nav-keys && has-nav-keys) && !home-button-active;
     // Home widget: which tiles it shows (Settings > Wallpaper & style)
     in-out property <bool> w-show: false;
     // the big home widget: clock and up to three things chosen
