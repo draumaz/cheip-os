@@ -2243,6 +2243,8 @@ fn remove_demo_android(id: &str) {
 thread_local! {
     /// Last picture of each recent app, for the switcher
     static SHOTS: RefCell<std::collections::HashMap<String, slint::Image>> = RefCell::new(Default::default());
+    /// Throttle repeated captures within one visit, even when a swipe is canceled.
+    static LAST_CAP: std::cell::Cell<Option<web_time::Instant>> = const { std::cell::Cell::new(None) };
 }
 
 /// An outside app is on screen and has not drawn anything yet
@@ -2272,17 +2274,11 @@ fn capture_app(ui: &AppWindow) {
     if !ui.get_can_capture_app() {
         return;
     }
-    thread_local! {
-        static LAST_CAP: RefCell<(String, Option<std::time::Instant>)> = const { RefCell::new((String::new(), None)) };
-    }
-    let fresh = LAST_CAP.with(|lc| {
-        let b = lc.borrow();
-        b.0 == id && b.1.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(1500))
-    });
+    let fresh = LAST_CAP.get().is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(1500));
     if fresh && SHOTS.with(|m| m.borrow().contains_key(&id)) {
         return;
     }
-    LAST_CAP.with(|lc| *lc.borrow_mut() = (id.clone(), Some(std::time::Instant::now())));
+    LAST_CAP.set(Some(web_time::Instant::now()));
     ui.set_capturing_app(true);
     let buf = ui.window().take_snapshot();
     ui.set_capturing_app(false);
@@ -2334,12 +2330,6 @@ fn capture_app(ui: &AppWindow) {
             }
             idx += step;
         }
-        let mut f = format!("P6\n{tw} {th}\n255\n").into_bytes();
-        f.reserve(tw * th * 3);
-        for chunk in rgba.chunks_exact(4) {
-            f.extend_from_slice(&chunk[..3]);
-        }
-        let _ = std::fs::write("/tmp/cheip-shot.ppm", f);
         let is_lit = lit * 7 >= tw * th / 50;
         let _ = slint::invoke_from_event_loop(move || {
             let Some(ui) = ui_handle() else { return };
@@ -3680,6 +3670,9 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         g.set_controls_open(false);
         g.set_searching(false);
         g.set_screen(ScreenId::Home);
+        // Even a quick return to the same app can show new content.
+        // Keep its last picture for the opening, then allow a new capture.
+        LAST_CAP.set(None);
         g.set_app_open(true);
         push_recents(&ui, &s);
         // the open-app line on the home, after the opening animation
