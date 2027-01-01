@@ -461,6 +461,30 @@ fn main() {
             ctx.advance(480);
             assert_eq!(shell.get_app_open(), hold, "unexpected result of the short pull");
         }
+
+        // The incoming card must replace the shrinking window in the same
+        // frame. A separate 400 ms timer left just wallpaper in this gap.
+        open("calculator");
+        ctx.advance(720);
+        ui.invoke_hw_recents();
+        assert!(shell.get_screen() == ScreenId::Switcher);
+        ctx.advance(352);
+        ctx.shot("recents-handoff");
+        ctx.advance(224);
+        ctx.shot("recents-settled");
+        // Compare inside the card, away from its border and memory label.
+        let scale = ui.window().scale_factor();
+        let card = |frame: &image::RgbImage| {
+            image::imageops::crop_imm(
+                frame,
+                ((shell.get_from_x() + shell.get_from_size() * 0.2) * scale) as u32,
+                ((shell.get_from_y() + shell.get_from_h() * 0.2) * scale) as u32,
+                (shell.get_from_size() * 0.6 * scale) as u32,
+                (shell.get_from_h() * 0.5 * scale) as u32,
+            ).to_image()
+        };
+        let frames = &ctx.frames[ctx.frames.len() - 2..];
+        assert!(card(&frames[0]) == card(&frames[1]), "missing card during switcher handoff");
         return;
     }
 

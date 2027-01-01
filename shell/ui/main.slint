@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { Setup, Calc, Style, Clock, Sys, Shell, Cal, Notes, Cam, Remote, Phone, Msg, Web, Files, Settings, ScreenId, AppEntry, NotifItem, ToggleItem, RecentItem, DayCell, EventItem, NoteItem, CallRow, ContactRow, NumberRow, ThreadRow, Bubble, WebBlock, TabRow, LogSection, FileRow, WifiRow, CatRow, AlarmRow, CityRow, LapRow, SRow, Swatch, StoreG, DetoxG, WebG, Audio, Radio, Weather, AppOpts, Pick, SimG, MailG } from "data.slint";
-import { LockScreen, HomeScreen, ControlsPanel, SwitcherScreen } from "screens.slint";
+import { LockScreen, HomeScreen, ControlsPanel, SwitcherScreen, CardPreview } from "screens.slint";
 import { CalendarApp, NotesApp, CameraApp, WlView } from "apps.slint";
 import { PhoneApp, CallOverlay } from "phone.slint";
 import { MessagesApp } from "messages.slint";
@@ -232,6 +232,9 @@ export component AppWindow inherits Window {
         // full screen: the dim layer also goes under the navigation bar
         width: root.width; height: root.height;
         bottom-pad: root.bottom-h;
+        // The shrinking window covers the first card until the same frame
+        // that hides it. A timer can leave a gap after a fast return.
+        arriving: !Shell.app-open && host.from-card && host.visible;
         // Fades in over the app window, which shrinks into the first card:
         // one continuous movement from the swipe to the switcher
         y: 0;
@@ -252,6 +255,7 @@ export component AppWindow inherits Window {
         // Accelerate out of the icon, then brake to rest at full size. The
         // window and its contents share one clock, including on interruption.
         property <bool> from-icon: !Theme.lite && !Shell.from-widget && Shell.from-h < 0px;
+        property <bool> from-card: !Shell.from-widget && Shell.from-h >= 0px;
         property <float> fling: 0;
         property <duration> return-time: Theme.app-out - 90ms * self.fling;
         property <float> t: Shell.app-open ? 1 : 0;
@@ -290,7 +294,7 @@ export component AppWindow inherits Window {
         height: self.from-h + (self.card-h - self.from-h) * self.t - self.trim;
         property <length> radius: self.from-icon
             ? min(self.width / 2, self.height / 2, Shell.from-size * 0.75, min(root.width, root.height) * (1 - self.t))
-            : (Shell.from-widget ? Shell.from-r : Shell.from-h >= 0px ? 20px : Shell.from-size * 0.4) * (1 - self.t);
+            : (Shell.from-widget ? Shell.from-r : self.from-card ? 24px : Shell.from-size * 0.4) * (1 - self.t);
         border-radius: max(self.radius, 32px * min(1, self.dp * 4) * self.t);
         // Under the quick settings a built-in app is skipped or cached like
         // the home. A Wayland app is left as it is: it is one texture, and
@@ -329,7 +333,12 @@ export component AppWindow inherits Window {
                 if Shell.app-has-picture: Image { width: parent.width; height: parent.height; source: Shell.app-picture; image-fit: contain; }
             }
         }
-        if host.use-shot: Image {
+        if host.use-shot && host.from-card: CardPreview {
+            width: parent.width;
+            source: Shell.app-shot;
+            crop: 1 - host.t;
+        }
+        if host.use-shot && !host.from-card: Image {
             // Reveal a centre crop of the preview on the way in. On the
             // way back the whole app follows the window down to its icon.
             property <float> zoom: host.from-icon && !host.built
