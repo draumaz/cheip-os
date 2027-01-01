@@ -2214,6 +2214,45 @@ pub fn grid_apps(st: &State) -> Vec<(String, String, bool, Option<PathBuf>)> {
     all
 }
 
+// The running indicators refresh shortly after every launch. Replacing
+// both models discards every tile, including rasterized SVGs that would
+// have to be drawn again on the first frame of a swipe home.
+fn refresh_app_rows(current: ModelRc<AppEntry>, rows: Vec<AppEntry>) -> ModelRc<AppEntry> {
+    use slint::Model;
+    if current.row_count() != rows.len() {
+        return model(rows);
+    }
+    for (i, (old, mut row)) in current.iter().zip(rows).enumerate() {
+        // A folder gets a new model in entry(). ModelRc compares identity.
+        if row.folder && old.folder && row.kids.iter().eq(old.kids.iter()) {
+            row.kids = old.kids.clone();
+        }
+        if row != old {
+            current.set_row_data(i, row);
+        }
+    }
+    current
+}
+
+#[test]
+fn launcher_refresh_keeps_unchanged_tiles_and_updates_badges_and_folders() {
+    use slint::Model;
+    let folder = || AppEntry { folder: true, kids: model(vec![MiniIcon::default()]), ..Default::default() };
+    let rows = model(vec![folder(), AppEntry::default()]);
+    let kids = rows.row_data(0).unwrap().kids;
+    let active = AppEntry { running: true, badge: 2, ..Default::default() };
+    let updated = refresh_app_rows(rows.clone(), vec![folder(), active.clone()]);
+    assert!(updated == rows);
+    assert!(updated.row_data(0).unwrap().kids == kids);
+    assert_eq!(updated.row_data(1), Some(active));
+
+    let changed = AppEntry { folder: true, kids: model(vec![]), ..Default::default() };
+    let updated = refresh_app_rows(rows, vec![changed, AppEntry::default()]);
+    assert_eq!(updated.row_data(0).unwrap().kids.row_count(), 0);
+    let empty = refresh_app_rows(updated, vec![]);
+    assert_eq!(empty.row_count(), 0);
+}
+
 pub fn push_apps(ui: &AppWindow, st: &State) {
     let q = st.search.to_lowercase();
     let grid: Vec<AppEntry> = if q.is_empty() {
@@ -2232,8 +2271,8 @@ pub fn push_apps(ui: &AppWindow, st: &State) {
         .collect::<Vec<_>>();
     let g = ui.global::<Shell>();
     g.set_dock_full(dock.len() >= crate::store::DOCK_MAX);
-    g.set_apps(model(grid));
-    g.set_dock(model(dock));
+    g.set_apps(refresh_app_rows(g.get_apps(), grid));
+    g.set_dock(refresh_app_rows(g.get_dock(), dock));
 }
 
 fn remove_demo_android(id: &str) {
