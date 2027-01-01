@@ -235,14 +235,14 @@ export component AppWindow inherits Window {
         // The shrinking window covers the first card until the same frame
         // that hides it. A timer can leave a gap after a fast return.
         arriving: !Shell.app-open && host.from-card && host.visible;
-        // Fades in over the app window, which shrinks into the first card:
-        // one continuous movement from the swipe to the switcher
+        // Fade each part in its own bounds. Fading the whole screen needs
+        // another full-size render target while the app is also moving.
         y: 0;
-        opacity: Shell.screen == ScreenId.switcher ? 1 : 0;
-        animate opacity { duration: 280ms; easing: Theme.ease; }
+        reveal: Shell.screen == ScreenId.switcher ? 1 : 0;
+        animate reveal { duration: 280ms; easing: Theme.ease; }
         // Hidden: skip the whole subtree (otherwise every item is still
         // walked and bounds-tested each frame)
-        visible: root.awake && self.opacity > 0.01 && !root.under-controls;
+        visible: root.awake && self.reveal > 0.01 && !root.under-controls;
     }
 
     // A second tap must not reach the launcher through the growing window.

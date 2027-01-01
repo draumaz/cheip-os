@@ -5,14 +5,16 @@ import { Icon, Icons, StatusBar, Badge, AppIcon, Dot, RoundButton, PillButton, C
 // Sfondo con velo leggero per la leggibilita
 export component Wallpaper inherits Rectangle {
     in property <float> dim: 0;
+    in property <float> reveal: 1;
     clip: true;
-    background: Style.amoled ? #000000 : transparent;
+    background: Style.amoled ? #000000.with-alpha(root.reveal) : transparent;
     if !Style.amoled: Image {
+        opacity: root.reveal;
         width: root.width; height: root.height;
         source: Style.wp-image;
         image-fit: cover;
     }
-    Rectangle { background: #000000.with-alpha(root.dim); animate background { duration: Theme.slow; } }
+    Rectangle { opacity: root.reveal; background: #000000.with-alpha(root.dim); animate background { duration: Theme.slow; } }
 }
 
 // ---------- A notification: tap to open, the arrow to expand, drag sideways to remove ----------
@@ -2490,13 +2492,17 @@ component RecentCard inherits Rectangle {
     in property <bool> pressed;
     in property <bool> hide-card;   // the app window is still shrinking into it
     in property <float> label-alpha: 1;
+    in property <float> reveal: 1;
+    // Keep the fade inside the tile. Let dismissed cards escape their bounds.
+    clip: root.reveal < 1 && !root.swiping && !root.gone;
     Rectangle {
         x: root.up ? 0px : root.gone ? root.width * 1.5 : root.swipe;
         y: root.up ? (root.gone ? -root.height * 1.5 : -root.swipe) : 0px;
         animate x, y { duration: root.swiping ? 0ms : 300ms; easing: cubic-bezier(0.2, 0.9, 0.1, 1); }
         width: root.width; height: root.height;
-        opacity: root.gone ? 0 : 1 - min(0.8, max(0px, root.swipe) / ((root.up ? root.height : root.width) * 1.1));
-        animate opacity { duration: 260ms; }
+        property <float> swipe-alpha: root.gone ? 0 : 1 - min(0.8, max(0px, root.swipe) / ((root.up ? root.height : root.width) * 1.1));
+        animate swipe-alpha { duration: 260ms; }
+        opacity: root.reveal * self.swipe-alpha;
         transform-rotation: root.up ? 0deg : max(0px, self.x) / root.width * 6deg;
         transform-scale: root.pressed && !root.swiping ? 0.97 : 1;
         animate transform-scale { duration: 140ms; easing: Theme.ease; }
@@ -2553,6 +2559,79 @@ component RecentCard inherits Rectangle {
     }
 }
 
+component SwitcherFooter inherits Rectangle {
+    in property <bool> has-cards;
+    callback clear-all();
+    // the memory bar: system, Android and swap over RAM plus swap, as the
+    // user wants it (a thin line marks where the RAM ends); it shrinks as soon
+    // as an app is closed
+    ram := Rectangle {
+        x: 28px; width: root.width - 56px; height: 50px;
+        y: parent.height - (root.has-cards ? 138px : 96px);
+        property <int> all: max(1, Sys.mem-total + Sys.swap-total);
+        property <int> andr: min(Sys.mem-android, Sys.mem-used);
+        property <int> sysmb: max(0, Sys.mem-used - self.andr);
+        property <float> frac: min(1, (Sys.mem-used + Sys.swap-used) / self.all);
+        property <color> tone: self.frac > 0.90 ? #ff6b5e : self.frac > 0.70 ? #f9c74f : Theme.primary;
+        animate tone { duration: 400ms; }
+        Text {
+            x: 2px; y: 0; height: 16px;
+            text: Shell.mem-freed > 0 ? Shell.mem-freed + @tr(" MB freed") : (Sys.mem-used + Sys.swap-used) + @tr(" MB used");
+            color: Shell.mem-freed > 0 ? #9df0b4 : #ffffff; font-family: Theme.body; font-size: 13px; font-weight: 600;
+            animate color { duration: 300ms; }
+        }
+        Text {
+            x: parent.width - self.width - 2px; y: 0; height: 16px;
+            text: max(0, ram.all - Sys.mem-used - Sys.swap-used) + " MB free";
+            color: #ffffffb0; font-family: Theme.body; font-size: 13px;
+        }
+        bar := Rectangle {
+            y: 22px; height: 10px; border-radius: 5px; background: #ffffff2a; clip: true;
+            s1 := Rectangle {
+                x: 0; height: parent.height; width: parent.width * ram.sysmb / ram.all; background: ram.tone;
+                animate width { duration: 700ms; easing: cubic-bezier(0.2, 0.9, 0.1, 1); }
+            }
+            s2 := Rectangle {
+                x: s1.width; height: parent.height; width: parent.width * ram.andr / ram.all; background: ram.tone.mix(#9df0b4, 0.45);
+                animate x, width { duration: 700ms; easing: cubic-bezier(0.2, 0.9, 0.1, 1); }
+            }
+            // the swap in its own colour, never thinner than a sliver when used
+            Rectangle {
+                x: s1.width + s2.width; height: parent.height;
+                width: Sys.swap-used > 0 ? max(3px, parent.width * Sys.swap-used / ram.all) : 0;
+                background: Theme.tertiary;
+                animate x, width { duration: 700ms; easing: cubic-bezier(0.2, 0.9, 0.1, 1); }
+            }
+            Rectangle { x: parent.width * Sys.mem-total / ram.all - 1px; width: 2px; background: #00000080; }
+        }
+        HorizontalLayout {
+            y: 38px; height: 12px; spacing: 12px; alignment: start;
+            for l[i] in [{ t: "System " + ram.sysmb + " MB", a: 1.0 }, { t: "Android " + ram.andr + " MB", a: 0.7 }]: HorizontalLayout {
+                spacing: 4px;
+                visible: i != 1 || ram.andr > 0;
+                Rectangle { width: 8px; height: 8px; y: 2px; border-radius: 4px; background: i == 1 ? ram.tone.mix(#9df0b4, 0.45) : i == 2 ? Theme.tertiary : ram.tone; }
+                Text { text: l.t; color: #ffffffb0; font-family: Theme.body; font-size: 11px; }
+            }
+        }
+    }
+    // the swap on its own, at the right of the legend: three items on one
+    // line did not fit a 360 px screen and the swap was cut away (0.6.31)
+    Rectangle {
+        width: 8px; height: 8px; border-radius: 4px; background: Theme.tertiary;
+        x: swapt.x - 12px; y: ram.y + 40px;
+    }
+    swapt := Text {
+        x: ram.x + ram.width - self.width - 2px; y: ram.y + 38px; height: 12px;
+        text: @tr("Swap ") + Sys.swap-used + @tr(" MB");
+        color: #ffffffb0; font-family: Theme.body; font-size: 11px;
+    }
+    if root.has-cards: PillButton {
+        x: (root.width - self.width) / 2; y: parent.height - 72px; height: 52px;
+        label: @tr("Clear all"); icon: Icons.close; active: true;
+        clicked => { root.clear-all(); }
+    }
+}
+
 export component SwitcherScreen inherits Rectangle {
     in property <length> bottom-pad: 0px;
     // the centre card (the window shrinks into it)
@@ -2586,6 +2665,7 @@ export component SwitcherScreen inherits Rectangle {
     property <length> last-y;
     property <duration> last-t;
     in property <bool> arriving;
+    in property <float> reveal: 1;
     // memory: measured when the switcher opens and every 2 s while it is open
     Timer { interval: 2s; running: root.open; triggered => { Shell.refresh-mem(); } }
     changed open => {
@@ -2616,8 +2696,11 @@ export component SwitcherScreen inherits Rectangle {
         return c - 1 >= 0 ? c - 1 : -1;
     }
 
-    Wallpaper { dim: 0.74; }
-    StatusBar { system: true; y: 0; width: parent.width; fg: #ffffff; }
+    Wallpaper { dim: 0.74; reveal: root.reveal; }
+    Rectangle {
+        height: switcher-status.height; y: 0; clip: true;
+        switcher-status := StatusBar { system: true; y: 0; width: parent.width; fg: #ffffff; opacity: root.reveal; }
+    }
 
     // cards back to front: the one in the centre is drawn last (on top)
     // the cards stay below the status bar and above the RAM bar
@@ -2633,7 +2716,7 @@ export component SwitcherScreen inherits Rectangle {
         width: root.card-w; height: root.card-h;
         transform-scale: 1 - min(1, abs(self.d)) * 0.08;
         label-alpha: max(0, 1 - abs(self.d) * 1.4);
-        opacity: abs(self.d) > 2.2 ? 0 : 1 - max(0, abs(self.d) - 1.2);
+        reveal: root.reveal * clamp(2.2 - abs(self.d), 0, 1);
         visible: abs(self.d) < 2.2;
         item: r;
         swipe: i == root.hit && root.axis == 2 ? root.swipe : 0px;
@@ -2739,78 +2822,19 @@ export component SwitcherScreen inherits Rectangle {
     }
 
     if root.n == 0: Text {
+        opacity: root.reveal;
         y: root.height * 0.42; width: root.width;
         text: @tr("No recent apps"); color: #ffffffcc; font-family: Theme.body; font-size: 16px; horizontal-alignment: center;
     }
-    // the memory bar: system, Android and swap over RAM plus swap, as the
-    // user wants it (a thin line marks where the RAM ends); it shrinks as soon
-    // as an app is closed
-    ram := Rectangle {
-        z: 300;
-        x: 28px; width: root.width - 56px; height: 50px;
-        y: root.height - root.bottom-pad - (root.n > 0 ? 138px : 96px);
-        property <int> all: max(1, Sys.mem-total + Sys.swap-total);
-        property <int> andr: min(Sys.mem-android, Sys.mem-used);
-        property <int> sysmb: max(0, Sys.mem-used - self.andr);
-        property <float> frac: min(1, (Sys.mem-used + Sys.swap-used) / self.all);
-        property <color> tone: self.frac > 0.90 ? #ff6b5e : self.frac > 0.70 ? #f9c74f : Theme.primary;
-        animate tone { duration: 400ms; }
-        Text {
-            x: 2px; y: 0; height: 16px;
-            text: Shell.mem-freed > 0 ? Shell.mem-freed + @tr(" MB freed") : (Sys.mem-used + Sys.swap-used) + @tr(" MB used");
-            color: Shell.mem-freed > 0 ? #9df0b4 : #ffffff; font-family: Theme.body; font-size: 13px; font-weight: 600;
-            animate color { duration: 300ms; }
-        }
-        Text {
-            x: parent.width - self.width - 2px; y: 0; height: 16px;
-            text: max(0, ram.all - Sys.mem-used - Sys.swap-used) + " MB free";
-            color: #ffffffb0; font-family: Theme.body; font-size: 13px;
-        }
-        bar := Rectangle {
-            y: 22px; height: 10px; border-radius: 5px; background: #ffffff2a; clip: true;
-            s1 := Rectangle {
-                x: 0; height: parent.height; width: parent.width * ram.sysmb / ram.all; background: ram.tone;
-                animate width { duration: 700ms; easing: cubic-bezier(0.2, 0.9, 0.1, 1); }
-            }
-            s2 := Rectangle {
-                x: s1.width; height: parent.height; width: parent.width * ram.andr / ram.all; background: ram.tone.mix(#9df0b4, 0.45);
-                animate x, width { duration: 700ms; easing: cubic-bezier(0.2, 0.9, 0.1, 1); }
-            }
-            // the swap in its own colour, never thinner than a sliver when used
-            Rectangle {
-                x: s1.width + s2.width; height: parent.height;
-                width: Sys.swap-used > 0 ? max(3px, parent.width * Sys.swap-used / ram.all) : 0;
-                background: Theme.tertiary;
-                animate x, width { duration: 700ms; easing: cubic-bezier(0.2, 0.9, 0.1, 1); }
-            }
-            Rectangle { x: parent.width * Sys.mem-total / ram.all - 1px; width: 2px; background: #00000080; }
-        }
-        HorizontalLayout {
-            y: 38px; height: 12px; spacing: 12px; alignment: start;
-            for l[i] in [{ t: "System " + ram.sysmb + " MB", a: 1.0 }, { t: "Android " + ram.andr + " MB", a: 0.7 }]: HorizontalLayout {
-                spacing: 4px;
-                visible: i != 1 || ram.andr > 0;
-                Rectangle { width: 8px; height: 8px; y: 2px; border-radius: 4px; background: i == 1 ? ram.tone.mix(#9df0b4, 0.45) : i == 2 ? Theme.tertiary : ram.tone; }
-                Text { text: l.t; color: #ffffffb0; font-family: Theme.body; font-size: 11px; }
-            }
-        }
-    }
-    // the swap on its own, at the right of the legend: three items on one
-    // line did not fit a 360 px screen and the swap was cut away (0.6.31)
+    // Apply opacity inside the clip so the footer only needs a narrow layer.
     Rectangle {
-        z: 300; width: 8px; height: 8px; border-radius: 4px; background: Theme.tertiary;
-        x: swapt.x - 12px; y: ram.y + 40px;
-    }
-    swapt := Text {
         z: 300;
-        x: ram.x + ram.width - self.width - 2px; y: ram.y + 38px; height: 12px;
-        text: @tr("Swap ") + Sys.swap-used + @tr(" MB");
-        color: #ffffffb0; font-family: Theme.body; font-size: 11px;
-    }
-    if root.n > 0: PillButton {
-        z: 300;
-        x: (root.width - self.width) / 2; y: root.height - root.bottom-pad - 72px; height: 52px;
-        label: @tr("Clear all"); icon: Icons.close; active: true;
-        clicked => { root.clearing = true; }
+        height: 148px; y: root.height - root.bottom-pad - self.height;
+        clip: true;
+        SwitcherFooter {
+            opacity: root.reveal;
+            has-cards: root.n > 0;
+            clear-all => { root.clearing = true; }
+        }
     }
 }
