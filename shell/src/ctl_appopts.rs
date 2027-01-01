@@ -185,6 +185,21 @@ pub fn show(ui: &AppWindow, id: &str) {
     g.set_has_update(up.is_some());
     g.set_options(ModelRc::new(VecModel::from(rows(ui, id))));
     g.set_credits(crate::credits::app(id).join(", ").into());
+    if id == "hn" {
+        g.set_has_footer(true);
+        g.set_footer_sub(crate::i18n::tr("A native Hacker News client for Cheip OS").into());
+        g.set_footer_author("draumaz".into());
+        g.set_footer_author_url("https://github.com/draumaz".into());
+        g.set_footer_repo_url("https://github.com/draumaz/cheip-os".into());
+        g.set_footer_kofi_url("https://ko-fi.com/draumaz".into());
+    } else {
+        g.set_has_footer(false);
+        g.set_footer_sub("".into());
+        g.set_footer_author("".into());
+        g.set_footer_author_url("".into());
+        g.set_footer_repo_url("".into());
+        g.set_footer_kofi_url("".into());
+    }
     g.set_open(true);
 }
 
@@ -198,6 +213,18 @@ pub fn wire(ui: &AppWindow, _st: &Shared) {
     g.on_show(|id| {
         if let Some(ui) = controller::ui_handle() {
             show(&ui, &id);
+        }
+    });
+    g.on_open_url(|url| {
+        let Some(ui) = controller::ui_handle() else { return };
+        let u = url.to_string();
+        if u.is_empty() {
+            return;
+        }
+        #[cfg(feature = "native")]
+        {
+            ui.global::<AppOpts>().set_open(false);
+            crate::ctl_wl::open_url(&ui, &u);
         }
     });
     g.on_toggle(|key, on| {

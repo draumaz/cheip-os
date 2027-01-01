@@ -3,7 +3,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Language: it\n"
 
-#: shell/ui/appopts.slint:86 shell/ui/settings.slint:561
+#: shell/ui/appopts.slint:86 shell/ui/appopts.slint:145 shell/ui/settings.slint:561
 msgid "Version "
 msgstr "Versione "
 
@@ -34,6 +34,18 @@ msgstr "Riconoscimenti"
 #: shell/ui/appopts.slint:103
 msgid "Made with the help of {} on GitHub. Thank you!"
 msgstr "Fatta con l'aiuto di {} su GitHub. Grazie!"
+
+#: shell/ui/appopts.slint:145
+msgid "by"
+msgstr "di"
+
+#: shell/ui/appopts.slint:178
+msgid "Source on GitHub"
+msgstr "Codice su GitHub"
+
+#: shell/ui/appopts.slint:194
+msgid "Support on Ko-fi"
+msgstr "Supporta su Ko-fi"
 
 #: shell/ui/apps.slint:60 shell/ui/apps.slint:82 shell/ui/settings.slint:528
 msgid "Accounts"
@@ -222,7 +234,7 @@ msgstr "Lista"
 msgid "Text"
 msgstr "Testo"
 
-#: shell/ui/apps.slint:649 apps/hn/ui/app.slint:661
+#: shell/ui/apps.slint:649 apps/hn/ui/app.slint:672
 msgid "New"
 msgstr "Nuova"
 
@@ -3314,175 +3326,175 @@ msgstr "Questo file ha modifiche non salvate."
 msgid "Discard"
 msgstr "Scarta"
 
-#: apps/hn/ui/app.slint:534
+#: apps/hn/ui/app.slint:545
 msgid "OP"
 msgstr "OP"
 
-#: apps/hn/ui/app.slint:634 shell/src/controller.rs:160
+#: apps/hn/ui/app.slint:645 shell/src/controller.rs:160
 msgid "Hacker News"
 msgstr "Hacker News"
 
-#: apps/hn/ui/app.slint:659 apps/hn/ui/app.slint:1076
+#: apps/hn/ui/app.slint:670 apps/hn/ui/app.slint:1097
 msgid "Top"
 msgstr "Popolari"
 
-#: apps/hn/ui/app.slint:660
+#: apps/hn/ui/app.slint:671
 msgid "Best"
 msgstr "Migliori"
 
-#: apps/hn/ui/app.slint:662 apps/hn/ui/app.slint:1422
+#: apps/hn/ui/app.slint:673 apps/hn/ui/app.slint:1446
 msgid "Ask"
 msgstr "Ask"
 
-#: apps/hn/ui/app.slint:663 apps/hn/ui/app.slint:1423
+#: apps/hn/ui/app.slint:674 apps/hn/ui/app.slint:1447
 msgid "Show"
 msgstr "Show"
 
-#: apps/hn/ui/app.slint:664
+#: apps/hn/ui/app.slint:675
 msgid "Jobs"
 msgstr "Lavoro"
 
-#: apps/hn/ui/app.slint:665 apps/code/src/ui.rs:904 apps/code/src/ui.rs:910
+#: apps/hn/ui/app.slint:676 apps/code/src/ui.rs:904 apps/code/src/ui.rs:910
 msgid "Saved"
 msgstr "Salvato"
 
-#: apps/hn/ui/app.slint:686
+#: apps/hn/ui/app.slint:697
 msgid "Release to refresh"
 msgstr "Rilascia per aggiornare"
 
-#: apps/hn/ui/app.slint:686
+#: apps/hn/ui/app.slint:697
 msgid "Pull to refresh"
 msgstr "Trascina per aggiornare"
 
-#: apps/hn/ui/app.slint:732 apps/hn/ui/app.slint:1152
+#: apps/hn/ui/app.slint:743 apps/hn/ui/app.slint:1173
 msgid "Retry"
 msgstr "Riprova"
 
-#: apps/hn/ui/app.slint:747
+#: apps/hn/ui/app.slint:758
 msgid "No saved stories yet"
 msgstr "Nessuna storia salvata"
 
-#: apps/hn/ui/app.slint:755
+#: apps/hn/ui/app.slint:766
 msgid "Bookmark stories to read them offline anytime."
 msgstr "Salva le storie per leggerle offline in qualsiasi momento."
 
-#: apps/hn/ui/app.slint:786
+#: apps/hn/ui/app.slint:797
 msgid "Load more stories"
 msgstr "Carica altre storie"
 
-#: apps/hn/ui/app.slint:850
+#: apps/hn/ui/app.slint:861
 msgid "Thread"
 msgstr "Discussione"
 
-#: apps/hn/ui/app.slint:864
+#: apps/hn/ui/app.slint:875
 msgid "Reader"
 msgstr "Lettore"
 
-#: apps/hn/ui/app.slint:876
+#: apps/hn/ui/app.slint:887
 msgid "Discussion"
 msgstr "Discussione"
 
-#: apps/hn/ui/app.slint:1008
+#: apps/hn/ui/app.slint:1028
 msgid "comments"
 msgstr "commenti"
 
-#: apps/hn/ui/app.slint:1055
+#: apps/hn/ui/app.slint:1075
 msgid "Read article"
 msgstr "Leggi articolo"
 
-#: apps/hn/ui/app.slint:1060 apps/hn/ui/app.slint:1312 shell/src/controller.rs:140
+#: apps/hn/ui/app.slint:1080 apps/hn/ui/app.slint:1336 shell/src/controller.rs:140
 msgid "Browser"
 msgstr "Browser"
 
-#: apps/hn/ui/app.slint:1077
+#: apps/hn/ui/app.slint:1098
 msgid "Newest"
 msgstr "Più recenti"
 
-#: apps/hn/ui/app.slint:1078
+#: apps/hn/ui/app.slint:1099
 msgid "Replies"
 msgstr "Risposte"
 
-#: apps/hn/ui/app.slint:1108
+#: apps/hn/ui/app.slint:1129
 msgid "Filter comments by word or author"
 msgstr "Filtra commenti per parola o autore"
 
-#: apps/hn/ui/app.slint:1165
+#: apps/hn/ui/app.slint:1186
 msgid "No matching comments"
 msgstr "Nessun commento trovato"
 
-#: apps/hn/ui/app.slint:1165
+#: apps/hn/ui/app.slint:1186
 msgid "No comments yet"
 msgstr "Ancora nessun commento"
 
-#: apps/hn/ui/app.slint:1232
+#: apps/hn/ui/app.slint:1256
 msgid "Extracting article…"
 msgstr "Caricamento articolo…"
 
-#: apps/hn/ui/app.slint:1261
+#: apps/hn/ui/app.slint:1285
 msgid "Open in Browser"
 msgstr "Apri nel browser"
 
-#: apps/hn/ui/app.slint:1262 apps/hn/ui/app.slint:1424
+#: apps/hn/ui/app.slint:1286 apps/hn/ui/app.slint:1448
 msgid "Comments"
 msgstr "Commenti"
 
-#: apps/hn/ui/app.slint:1299
+#: apps/hn/ui/app.slint:1323
 msgid "min read"
 msgstr "min di lettura"
 
-#: apps/hn/ui/app.slint:1376
+#: apps/hn/ui/app.slint:1400
 msgid "Search Hacker News"
 msgstr "Cerca su Hacker News"
 
-#: apps/hn/ui/app.slint:1417
+#: apps/hn/ui/app.slint:1441
 msgid "Relevant"
 msgstr "Rilevanti"
 
-#: apps/hn/ui/app.slint:1418
+#: apps/hn/ui/app.slint:1442
 msgid "Recent"
 msgstr "Recenti"
 
-#: apps/hn/ui/app.slint:1421
+#: apps/hn/ui/app.slint:1445
 msgid "Stories"
 msgstr "Storie"
 
-#: apps/hn/ui/app.slint:1446
+#: apps/hn/ui/app.slint:1470
 msgid "Recent searches"
 msgstr "Ricerche recenti"
 
-#: apps/hn/ui/app.slint:1586
+#: apps/hn/ui/app.slint:1610
 msgid "karma"
 msgstr "karma"
 
-#: apps/hn/ui/app.slint:1599
+#: apps/hn/ui/app.slint:1623
 msgid "Since"
 msgstr "Dal"
 
-#: apps/hn/ui/app.slint:1616
+#: apps/hn/ui/app.slint:1640
 msgid "Recent activity"
 msgstr "Attività recente"
 
-#: apps/hn/ui/app.slint:1648
+#: apps/hn/ui/app.slint:1677
 msgid "Comment"
 msgstr "Commento"
 
-#: apps/hn/ui/app.slint:1695
+#: apps/hn/ui/app.slint:1726
 msgid "Collapse root thread"
 msgstr "Comprimi discussione"
 
-#: apps/hn/ui/app.slint:1696
+#: apps/hn/ui/app.slint:1727
 msgid "Copy comment text"
 msgstr "Copia testo del commento"
 
-#: apps/hn/ui/app.slint:1697
+#: apps/hn/ui/app.slint:1728
 msgid "Share comment link"
 msgstr "Condividi link del commento"
 
-#: apps/hn/ui/app.slint:1698
+#: apps/hn/ui/app.slint:1729
 msgid "View author profile"
 msgstr "Vedi profilo autore"
 
-#: apps/hn/ui/app.slint:1761
+#: apps/hn/ui/app.slint:1792
 msgid "Select a story to read"
 msgstr "Seleziona una storia da leggere"
 
@@ -3798,39 +3810,39 @@ msgstr "Non riesco a rinominarlo"
 msgid "A copy is in Downloads"
 msgstr "Una copia è in Download"
 
-#: apps/hn/src/ui.rs:392 apps/hn/src/ui.rs:468 apps/hn/src/ui.rs:610
+#: apps/hn/src/ui.rs:393 apps/hn/src/ui.rs:469 apps/hn/src/ui.rs:612
 msgid "Network access is turned off for Hacker News"
 msgstr "Accesso alla rete disattivato per Hacker News"
 
-#: apps/hn/src/ui.rs:416
+#: apps/hn/src/ui.rs:417
 msgid "Offline — showing saved stories"
 msgstr "Offline — mostro le storie salvate"
 
-#: apps/hn/src/ui.rs:678
+#: apps/hn/src/ui.rs:687
 msgid "This story has no external article link"
 msgstr "Questa storia non ha un articolo esterno"
 
-#: apps/hn/src/ui.rs:812
+#: apps/hn/src/ui.rs:821
 msgid "Thread collapsed"
 msgstr "Discussione compressa"
 
-#: apps/hn/src/ui.rs:828
+#: apps/hn/src/ui.rs:837
 msgid "All expanded"
 msgstr "Tutto espanso"
 
-#: apps/hn/src/ui.rs:833
+#: apps/hn/src/ui.rs:842
 msgid "All collapsed"
 msgstr "Tutto compresso"
 
-#: apps/hn/src/ui.rs:1039
+#: apps/hn/src/ui.rs:1048
 msgid "Saved for later"
 msgstr "Salvata per dopo"
 
-#: apps/hn/src/ui.rs:1039
+#: apps/hn/src/ui.rs:1048
 msgid "Removed from Saved"
 msgstr "Rimossa dalle salvate"
 
-#: apps/hn/src/ui.rs:1094 apps/novagram/src/tg.rs:1511 apps/novagram/src/ui.rs:1141
+#: apps/hn/src/ui.rs:1103 apps/novagram/src/tg.rs:1511 apps/novagram/src/ui.rs:1141
 msgid "Copied"
 msgstr "Copiato"
 
@@ -3974,7 +3986,7 @@ msgstr "Chiamata"
 msgid "%1 joined Telegram"
 msgstr "%1 è su Telegram"
 
-#: apps/novagram/src/tg.rs:385 shell/src/ctl_appopts.rs:351
+#: apps/novagram/src/tg.rs:385 shell/src/ctl_appopts.rs:378
 msgid "History cleared"
 msgstr "Cronologia cancellata"
 
@@ -4606,39 +4618,43 @@ msgstr "Bloccato. Tocca per sbloccare"
 msgid "of map kept on the phone for when there is no network"
 msgstr "di mappa tenuti sul telefono per quando non c'è rete"
 
-#: shell/src/ctl_appopts.rs:220 shell/src/ctl_appopts.rs:231
+#: shell/src/ctl_appopts.rs:190
+msgid "A native Hacker News client for Cheip OS"
+msgstr "Un client nativo di Hacker News per Cheip OS"
+
+#: shell/src/ctl_appopts.rs:247 shell/src/ctl_appopts.rs:258
 msgid "Applied the next time the browser opens"
 msgstr "Vale dalla prossima apertura del browser"
 
-#: shell/src/ctl_appopts.rs:261
+#: shell/src/ctl_appopts.rs:288
 msgid "Applied when the phone starts again"
 msgstr "Vale dal prossimo avvio del telefono"
 
-#: shell/src/ctl_appopts.rs:336
+#: shell/src/ctl_appopts.rs:363
 msgid "Saved map deleted"
 msgstr "Mappa salvata eliminata"
 
-#: shell/src/ctl_appopts.rs:341
+#: shell/src/ctl_appopts.rs:368
 msgid "Cache and read history cleared"
 msgstr ""
 
-#: shell/src/ctl_appopts.rs:355
+#: shell/src/ctl_appopts.rs:382
 msgid "Best score reset"
 msgstr "Record azzerato"
 
-#: shell/src/ctl_appopts.rs:359
+#: shell/src/ctl_appopts.rs:386
 msgid "Best height reset"
 msgstr "Record di altezza azzerato"
 
-#: shell/src/ctl_appopts.rs:363
+#: shell/src/ctl_appopts.rs:390
 msgid "Looking for songs"
 msgstr "Cerco le canzoni"
 
-#: shell/src/ctl_appopts.rs:368
+#: shell/src/ctl_appopts.rs:395
 msgid "Checking for updates"
 msgstr "Cerco aggiornamenti"
 
-#: shell/src/ctl_appopts.rs:411
+#: shell/src/ctl_appopts.rs:438
 msgid "Updating with Cheip OS"
 msgstr "Si aggiorna con Cheip OS"
 

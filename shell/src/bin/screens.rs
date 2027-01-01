@@ -1020,6 +1020,9 @@ fn main() {
             ctx.advance(700);
             ctx.shot(if m.is_empty() { "hn".to_string() } else { format!("hn-{m}") }.as_str());
         }
+        ui.global::<cheip_shell::AppOpts>().invoke_show("hn".into());
+        ctx.advance(700);
+        ctx.shot("hn-settings");
         return;
     }
     // CHEIP_ONLY=code: the editor on a small project, the files, the

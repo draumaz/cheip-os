@@ -95,13 +95,107 @@ export component AppOptsPage inherits Rectangle {
             if AppOpts.options.length > 0: Head { text: @tr("Options"); }
             for o[i] in AppOpts.options: OptLine { o: o; first: i == 0; last: i == AppOpts.options.length - 1; }
             // who made it: at the bottom, like the credits of a film
-            if AppOpts.credits != "": Head { text: @tr("Credits"); }
-            if AppOpts.credits != "": Rectangle {
+            if AppOpts.credits != "" && !AppOpts.has-footer: Head { text: @tr("Credits"); }
+            if AppOpts.credits != "" && !AppOpts.has-footer: Rectangle {
                 height: cr.preferred-height + 32px; border-radius: 28px; background: Theme.container-high;
                 cr := Text {
                     x: 20px; width: parent.width - 40px; y: 16px;
                     text: @tr("Made with the help of {} on GitHub. Thank you!", AppOpts.credits);
                     color: Theme.on-surface-variant; font-family: Theme.body; font-size: 15px; wrap: word-wrap;
+                }
+            }
+            if AppOpts.has-footer: VerticalLayout {
+                padding-top: 32px;
+                padding-bottom: 24px;
+                spacing: 6px;
+                alignment: center;
+                Rectangle {
+                    height: 80px;
+                    Path {
+                        x: (parent.width - 76px) / 2; y: 2px; width: 76px; height: 76px;
+                        commands: Shapes.cookie; viewbox-width: 100; viewbox-height: 100;
+                        fill: Theme.primary-container;
+                    }
+                    if AppOpts.glyph != "": Icon {
+                        x: (parent.width - 38px) / 2; y: 21px;
+                        d: AppOpts.glyph; size: 38px; tint: Theme.on-primary-container;
+                    }
+                }
+                Text {
+                    text: AppOpts.name;
+                    color: Theme.on-surface;
+                    font-family: Theme.display;
+                    font-size: 18px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                }
+                if AppOpts.footer-sub != "": Text {
+                    text: AppOpts.footer-sub;
+                    color: Theme.on-surface-variant;
+                    font-family: Theme.body;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    height: 36px;
+                    alignment: center;
+                    spacing: 0px;
+                    Text {
+                        text: @tr("Version ") + AppOpts.version + "  ·  " + @tr("by") + " ";
+                        color: Theme.on-surface-variant;
+                        font-family: Theme.body;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        width: aut.preferred-width + 4px;
+                        height: 36px;
+                        aut := Text {
+                            text: AppOpts.footer-author;
+                            color: Theme.primary;
+                            font-family: Theme.body;
+                            font-size: 13px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                        TouchArea { clicked => { AppOpts.open-url(AppOpts.footer-author-url); } }
+                    }
+                }
+                if AppOpts.footer-repo-url != "": HorizontalLayout {
+                    height: 44px;
+                    alignment: center;
+                    Rectangle {
+                        height: 40px;
+                        width: rlay.preferred-width + 28px;
+                        border-radius: 20px;
+                        background: rta.pressed ? Theme.state-pressed : transparent;
+                        rlay := HorizontalLayout {
+                            alignment: center;
+                            spacing: 8px;
+                            Icon { d: Icons.code; size: 18px; tint: Theme.primary; y: (parent.height - self.height) / 2; }
+                            Text {
+                                text: @tr("Source on GitHub");
+                                color: Theme.primary;
+                                font-family: Theme.body;
+                                font-size: 14px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                        }
+                        rta := TouchArea { clicked => { AppOpts.open-url(AppOpts.footer-repo-url); } }
+                    }
+                }
+                if AppOpts.footer-kofi-url != "": HorizontalLayout {
+                    height: 48px;
+                    padding-top: 4px;
+                    alignment: center;
+                    PillButton {
+                        label: @tr("Support on Ko-fi");
+                        icon: Icons.heart-f;
+                        active: true;
+                        clicked => { AppOpts.open-url(AppOpts.footer-kofi-url); }
+                    }
                 }
             }
         }

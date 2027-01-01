@@ -242,6 +242,13 @@
       "who": "wrbl606",
       "did": "Display of the Galaxy S9 port",
       "apps": []
+    },
+    {
+      "who": "draumaz",
+      "did": "Hacker News client (feeds, threaded comments, Reader Mode, search, user profiles) and Moto G5 Plus work",
+      "apps": [
+        "hn"
+      ]
     }
   ]
 }

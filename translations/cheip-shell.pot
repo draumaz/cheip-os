@@ -3,7 +3,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Project-Id-Version: cheip-shell\n"
 
-#: shell/ui/appopts.slint:86 shell/ui/settings.slint:561
+#: shell/ui/appopts.slint:86 shell/ui/appopts.slint:145 shell/ui/settings.slint:561
 msgid "Version "
 msgstr ""
 
@@ -33,6 +33,18 @@ msgstr ""
 
 #: shell/ui/appopts.slint:103
 msgid "Made with the help of {} on GitHub. Thank you!"
+msgstr ""
+
+#: shell/ui/appopts.slint:145
+msgid "by"
+msgstr ""
+
+#: shell/ui/appopts.slint:178
+msgid "Source on GitHub"
+msgstr ""
+
+#: shell/ui/appopts.slint:194
+msgid "Support on Ko-fi"
 msgstr ""
 
 #: shell/ui/apps.slint:60 shell/ui/apps.slint:82 shell/ui/settings.slint:528
@@ -222,7 +234,7 @@ msgstr ""
 msgid "Text"
 msgstr ""
 
-#: shell/ui/apps.slint:649 apps/hn/ui/app.slint:661
+#: shell/ui/apps.slint:649 apps/hn/ui/app.slint:672
 msgid "New"
 msgstr ""
 
@@ -3314,175 +3326,175 @@ msgstr ""
 msgid "Discard"
 msgstr ""
 
-#: apps/hn/ui/app.slint:534
+#: apps/hn/ui/app.slint:545
 msgid "OP"
 msgstr ""
 
-#: apps/hn/ui/app.slint:634 shell/src/controller.rs:160
+#: apps/hn/ui/app.slint:645 shell/src/controller.rs:160
 msgid "Hacker News"
 msgstr ""
 
-#: apps/hn/ui/app.slint:659 apps/hn/ui/app.slint:1076
+#: apps/hn/ui/app.slint:670 apps/hn/ui/app.slint:1097
 msgid "Top"
 msgstr ""
 
-#: apps/hn/ui/app.slint:660
+#: apps/hn/ui/app.slint:671
 msgid "Best"
 msgstr ""
 
-#: apps/hn/ui/app.slint:662 apps/hn/ui/app.slint:1422
+#: apps/hn/ui/app.slint:673 apps/hn/ui/app.slint:1446
 msgid "Ask"
 msgstr ""
 
-#: apps/hn/ui/app.slint:663 apps/hn/ui/app.slint:1423
+#: apps/hn/ui/app.slint:674 apps/hn/ui/app.slint:1447
 msgid "Show"
 msgstr ""
 
-#: apps/hn/ui/app.slint:664
+#: apps/hn/ui/app.slint:675
 msgid "Jobs"
 msgstr ""
 
-#: apps/hn/ui/app.slint:665 apps/code/src/ui.rs:904 apps/code/src/ui.rs:910
+#: apps/hn/ui/app.slint:676 apps/code/src/ui.rs:904 apps/code/src/ui.rs:910
 msgid "Saved"
 msgstr ""
 
-#: apps/hn/ui/app.slint:686
+#: apps/hn/ui/app.slint:697
 msgid "Release to refresh"
 msgstr ""
 
-#: apps/hn/ui/app.slint:686
+#: apps/hn/ui/app.slint:697
 msgid "Pull to refresh"
 msgstr ""
 
-#: apps/hn/ui/app.slint:732 apps/hn/ui/app.slint:1152
+#: apps/hn/ui/app.slint:743 apps/hn/ui/app.slint:1173
 msgid "Retry"
 msgstr ""
 
-#: apps/hn/ui/app.slint:747
+#: apps/hn/ui/app.slint:758
 msgid "No saved stories yet"
 msgstr ""
 
-#: apps/hn/ui/app.slint:755
+#: apps/hn/ui/app.slint:766
 msgid "Bookmark stories to read them offline anytime."
 msgstr ""
 
-#: apps/hn/ui/app.slint:786
+#: apps/hn/ui/app.slint:797
 msgid "Load more stories"
 msgstr ""
 
-#: apps/hn/ui/app.slint:850
+#: apps/hn/ui/app.slint:861
 msgid "Thread"
 msgstr ""
 
-#: apps/hn/ui/app.slint:864
+#: apps/hn/ui/app.slint:875
 msgid "Reader"
 msgstr ""
 
-#: apps/hn/ui/app.slint:876
+#: apps/hn/ui/app.slint:887
 msgid "Discussion"
 msgstr ""
 
-#: apps/hn/ui/app.slint:1008
+#: apps/hn/ui/app.slint:1028
 msgid "comments"
 msgstr ""
 
-#: apps/hn/ui/app.slint:1055
+#: apps/hn/ui/app.slint:1075
 msgid "Read article"
 msgstr ""
 
-#: apps/hn/ui/app.slint:1060 apps/hn/ui/app.slint:1312 shell/src/controller.rs:140
+#: apps/hn/ui/app.slint:1080 apps/hn/ui/app.slint:1336 shell/src/controller.rs:140
 msgid "Browser"
 msgstr ""
 
-#: apps/hn/ui/app.slint:1077
+#: apps/hn/ui/app.slint:1098
 msgid "Newest"
 msgstr ""
 
-#: apps/hn/ui/app.slint:1078
+#: apps/hn/ui/app.slint:1099
 msgid "Replies"
 msgstr ""
 
-#: apps/hn/ui/app.slint:1108
+#: apps/hn/ui/app.slint:1129
 msgid "Filter comments by word or author"
 msgstr ""
 
-#: apps/hn/ui/app.slint:1165
+#: apps/hn/ui/app.slint:1186
 msgid "No matching comments"
 msgstr ""
 
-#: apps/hn/ui/app.slint:1165
+#: apps/hn/ui/app.slint:1186
 msgid "No comments yet"
 msgstr ""
 
-#: apps/hn/ui/app.slint:1232
+#: apps/hn/ui/app.slint:1256
 msgid "Extracting article…"
 msgstr ""
 
-#: apps/hn/ui/app.slint:1261
+#: apps/hn/ui/app.slint:1285
 msgid "Open in Browser"
 msgstr ""
 
-#: apps/hn/ui/app.slint:1262 apps/hn/ui/app.slint:1424
+#: apps/hn/ui/app.slint:1286 apps/hn/ui/app.slint:1448
 msgid "Comments"
 msgstr ""
 
-#: apps/hn/ui/app.slint:1299
+#: apps/hn/ui/app.slint:1323
 msgid "min read"
 msgstr ""
 
-#: apps/hn/ui/app.slint:1376
+#: apps/hn/ui/app.slint:1400
 msgid "Search Hacker News"
 msgstr ""
 
-#: apps/hn/ui/app.slint:1417
+#: apps/hn/ui/app.slint:1441
 msgid "Relevant"
 msgstr ""
 
-#: apps/hn/ui/app.slint:1418
+#: apps/hn/ui/app.slint:1442
 msgid "Recent"
 msgstr ""
 
-#: apps/hn/ui/app.slint:1421
+#: apps/hn/ui/app.slint:1445
 msgid "Stories"
 msgstr ""
 
-#: apps/hn/ui/app.slint:1446
+#: apps/hn/ui/app.slint:1470
 msgid "Recent searches"
 msgstr ""
 
-#: apps/hn/ui/app.slint:1586
+#: apps/hn/ui/app.slint:1610
 msgid "karma"
 msgstr ""
 
-#: apps/hn/ui/app.slint:1599
+#: apps/hn/ui/app.slint:1623
 msgid "Since"
 msgstr ""
 
-#: apps/hn/ui/app.slint:1616
+#: apps/hn/ui/app.slint:1640
 msgid "Recent activity"
 msgstr ""
 
-#: apps/hn/ui/app.slint:1648
+#: apps/hn/ui/app.slint:1677
 msgid "Comment"
 msgstr ""
 
-#: apps/hn/ui/app.slint:1695
+#: apps/hn/ui/app.slint:1726
 msgid "Collapse root thread"
 msgstr ""
 
-#: apps/hn/ui/app.slint:1696
+#: apps/hn/ui/app.slint:1727
 msgid "Copy comment text"
 msgstr ""
 
-#: apps/hn/ui/app.slint:1697
+#: apps/hn/ui/app.slint:1728
 msgid "Share comment link"
 msgstr ""
 
-#: apps/hn/ui/app.slint:1698
+#: apps/hn/ui/app.slint:1729
 msgid "View author profile"
 msgstr ""
 
-#: apps/hn/ui/app.slint:1761
+#: apps/hn/ui/app.slint:1792
 msgid "Select a story to read"
 msgstr ""
 
@@ -3798,39 +3810,39 @@ msgstr ""
 msgid "A copy is in Downloads"
 msgstr ""
 
-#: apps/hn/src/ui.rs:392 apps/hn/src/ui.rs:468 apps/hn/src/ui.rs:610
+#: apps/hn/src/ui.rs:393 apps/hn/src/ui.rs:469 apps/hn/src/ui.rs:612
 msgid "Network access is turned off for Hacker News"
 msgstr ""
 
-#: apps/hn/src/ui.rs:416
+#: apps/hn/src/ui.rs:417
 msgid "Offline — showing saved stories"
 msgstr ""
 
-#: apps/hn/src/ui.rs:678
+#: apps/hn/src/ui.rs:687
 msgid "This story has no external article link"
 msgstr ""
 
-#: apps/hn/src/ui.rs:812
+#: apps/hn/src/ui.rs:821
 msgid "Thread collapsed"
 msgstr ""
 
-#: apps/hn/src/ui.rs:828
+#: apps/hn/src/ui.rs:837
 msgid "All expanded"
 msgstr ""
 
-#: apps/hn/src/ui.rs:833
+#: apps/hn/src/ui.rs:842
 msgid "All collapsed"
 msgstr ""
 
-#: apps/hn/src/ui.rs:1039
+#: apps/hn/src/ui.rs:1048
 msgid "Saved for later"
 msgstr ""
 
-#: apps/hn/src/ui.rs:1039
+#: apps/hn/src/ui.rs:1048
 msgid "Removed from Saved"
 msgstr ""
 
-#: apps/hn/src/ui.rs:1094 apps/novagram/src/tg.rs:1511 apps/novagram/src/ui.rs:1141
+#: apps/hn/src/ui.rs:1103 apps/novagram/src/tg.rs:1511 apps/novagram/src/ui.rs:1141
 msgid "Copied"
 msgstr ""
 
@@ -3974,7 +3986,7 @@ msgstr ""
 msgid "%1 joined Telegram"
 msgstr ""
 
-#: apps/novagram/src/tg.rs:385 shell/src/ctl_appopts.rs:351
+#: apps/novagram/src/tg.rs:385 shell/src/ctl_appopts.rs:378
 msgid "History cleared"
 msgstr ""
 
@@ -4606,39 +4618,43 @@ msgstr ""
 msgid "of map kept on the phone for when there is no network"
 msgstr ""
 
-#: shell/src/ctl_appopts.rs:220 shell/src/ctl_appopts.rs:231
+#: shell/src/ctl_appopts.rs:190
+msgid "A native Hacker News client for Cheip OS"
+msgstr ""
+
+#: shell/src/ctl_appopts.rs:247 shell/src/ctl_appopts.rs:258
 msgid "Applied the next time the browser opens"
 msgstr ""
 
-#: shell/src/ctl_appopts.rs:261
+#: shell/src/ctl_appopts.rs:288
 msgid "Applied when the phone starts again"
 msgstr ""
 
-#: shell/src/ctl_appopts.rs:336
+#: shell/src/ctl_appopts.rs:363
 msgid "Saved map deleted"
 msgstr ""
 
-#: shell/src/ctl_appopts.rs:341
+#: shell/src/ctl_appopts.rs:368
 msgid "Cache and read history cleared"
 msgstr ""
 
-#: shell/src/ctl_appopts.rs:355
+#: shell/src/ctl_appopts.rs:382
 msgid "Best score reset"
 msgstr ""
 
-#: shell/src/ctl_appopts.rs:359
+#: shell/src/ctl_appopts.rs:386
 msgid "Best height reset"
 msgstr ""
 
-#: shell/src/ctl_appopts.rs:363
+#: shell/src/ctl_appopts.rs:390
 msgid "Looking for songs"
 msgstr ""
 
-#: shell/src/ctl_appopts.rs:368
+#: shell/src/ctl_appopts.rs:395
 msgid "Checking for updates"
 msgstr ""
 
-#: shell/src/ctl_appopts.rs:411
+#: shell/src/ctl_appopts.rs:438
 msgid "Updating with Cheip OS"
 msgstr ""
 

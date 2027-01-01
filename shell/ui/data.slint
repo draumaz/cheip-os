@@ -1415,11 +1415,18 @@ export global AppOpts {
     in property <string> facts: "";
     // GitHub names of the people who worked on this app ("" none)
     in property <string> credits: "";
+    in property <bool> has-footer: false;
+    in property <string> footer-sub: "";
+    in property <string> footer-author: "";
+    in property <string> footer-author-url: "";
+    in property <string> footer-repo-url: "";
+    in property <string> footer-kofi-url: "";
     in property <[OptRow]> options;
     in property <bool> removable: false;
     in property <bool> installed: true;
     in property <bool> has-update: false;
     callback show(string);
+    callback open-url(string);
     callback toggle(string, bool);
     callback pick(string, int);
     callback run(string);
