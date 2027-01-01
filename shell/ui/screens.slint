@@ -1121,6 +1121,9 @@ export component HomeScreen inherits Rectangle {
         for a[i] in Shell.apps: Rectangle {
             visible: a.id != Shell.app-id || !root.carrying-icon
                 || !root.at-origin(self.absolute-position.x, self.absolute-position.y);
+            changed visible => {
+                if (self.visible && root.shown && !root.app-closing && !Theme.lite) { tile.land(); }
+            }
             property <int> slot: root.slot-of(i);
             x: root.slot-ax(slot);
             y: root.slot-y(slot);
@@ -1521,6 +1524,9 @@ export component HomeScreen inherits Rectangle {
         for a[i] in Shell.dock: Rectangle {
             visible: a.id != Shell.app-id || !root.carrying-icon
                 || !root.at-origin(self.absolute-position.x, self.absolute-position.y);
+            changed visible => {
+                if (self.visible && root.shown && !root.app-closing && !Theme.lite) { dock-tile.land(); }
+            }
             // held and dragged: follows the finger, the others make room
             property <bool> dragging: root.dock-drag == i;
             property <int> slot: root.dock-slot(i);
@@ -1531,7 +1537,7 @@ export component HomeScreen inherits Rectangle {
             animate transform-scale { duration: 200ms; easing: spring(0.4); }
             y: (root.dock-h - root.dicon) / 2 - 2px;
             width: root.dicon; height: root.dicon;
-            AppIcon { app: a; size: root.dicon; interactive: false; pressed: dt.pressed && !dt.long; }
+            dock-tile := AppIcon { app: a; size: root.dicon; interactive: false; pressed: dt.pressed && !dt.long; }
             Dot { x: root.dicon - 16px; y: -2px; count: a.badge; }
             Rectangle {
                 x: (root.dicon - self.width) / 2; y: root.dicon + 5px; height: 3px; border-radius: 1.5px;

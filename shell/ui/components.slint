@@ -234,8 +234,21 @@ export component AppIcon inherits Rectangle {
     cache-rendering-hint: true;
     // press: it sinks quickly, and on release springs back with a small
     // overshoot (Material 3 Expressive)
-    transform-scale: root.down ? 0.88 : 1;
-    animate transform-scale { duration: root.down ? 110ms : 420ms; easing: root.down ? Theme.ease : spring(0.4); }
+    property <float> press-scale: root.down ? 0.88 : 1;
+    animate press-scale { duration: root.down ? 110ms : 420ms; easing: root.down ? Theme.ease : spring(0.4); }
+
+    // Only the tile that caught the window compresses. One damped cycle
+    // gives it a smaller rebound and finishes with zero velocity.
+    public function land() { root.landing = true; }
+    property <bool> landing: false;
+    property <float> phase: root.landing ? 1 : 0;
+    animate phase { duration: root.landing ? 220ms : 0ms; easing: linear; }
+    changed phase => { if (root.phase >= 1) { root.landing = false; } }
+    changed down => { if (root.down) { root.landing = false; } }
+    property <float> pulse: root.landing ? sin(root.phase * 360deg) * (1 - root.phase) : 0;
+    transform-origin: { x: root.width / 2, y: root.height * (root.landing ? 0.72 : 0.5) };
+    transform-scale-x: root.press-scale * (1 + 0.08 * root.pulse);
+    transform-scale-y: root.press-scale * (1 - 0.145 * root.pulse);
 
     if !root.app.has-picture && !root.app.folder: Path {
         width: root.size; height: root.size;
