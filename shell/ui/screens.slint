@@ -807,6 +807,12 @@ export component HomeScreen inherits Rectangle {
     // an app is closing into its icon: the home stays still (the hop moved
     // the icons while the window flew back to them, a small snap at the end)
     in property <bool> app-closing: false;
+    // While the window carries the icon, hide only the tile it came from.
+    // The same app can also open from a notification, a folder or a widget.
+    in property <bool> carrying-icon;
+    pure function at-origin(x: length, y: length) -> bool {
+        return abs(x - Shell.from-x) < 1px && abs(y - Shell.from-y) < 1px;
+    }
     // Landscape (tablets, a turned screen): the big clock becomes a panel on
     // the left, the apps fill the right with more columns, the dock is a
     // centred pill sized to its icons, like a tablet home
@@ -1113,6 +1119,8 @@ export component HomeScreen inherits Rectangle {
         track := Rectangle {
         x: root.pan; width: parent.width; height: parent.height;
         for a[i] in Shell.apps: Rectangle {
+            visible: a.id != Shell.app-id || !root.carrying-icon
+                || !root.at-origin(self.absolute-position.x, self.absolute-position.y);
             property <int> slot: root.slot-of(i);
             x: root.slot-ax(slot);
             y: root.slot-y(slot);
@@ -1137,10 +1145,13 @@ export component HomeScreen inherits Rectangle {
             property <int> grid-row: floor(root.local-of(slot) / root.cols);
             property <length> rise: root.hop ? 16px : 0px;
             animate rise { duration: root.hop ? 0ms : 300ms; delay: root.hop ? 0ms : self.grid-row * 30ms; easing: Theme.decel; }
-            AppIcon {
+            // Forward only actual press changes. Binding every cached icon to
+            // press-index redraws the whole grid as the tapped icon springs back.
+            property <bool> held: root.press-index == i && root.drag-index < 0 && !root.moved-far;
+            changed held => { tile.pressed = self.held; }
+            tile := AppIcon {
                 y: parent.rise;
                 app: a; interactive: false; size: root.icon;
-                pressed: root.press-index == i && root.drag-index < 0 && !root.moved-far;
             }
             if Style.labels: Text {
                 x: -12px; y: root.icon + 4px + parent.rise; width: root.icon + 24px;
@@ -1508,6 +1519,8 @@ export component HomeScreen inherits Rectangle {
         // a hairline instead of a blurred shadow: a blur is redrawn every frame
         border-width: 1px; border-color: Style.wp-ink.with-alpha(0.08);
         for a[i] in Shell.dock: Rectangle {
+            visible: a.id != Shell.app-id || !root.carrying-icon
+                || !root.at-origin(self.absolute-position.x, self.absolute-position.y);
             // held and dragged: follows the finger, the others make room
             property <bool> dragging: root.dock-drag == i;
             property <int> slot: root.dock-slot(i);

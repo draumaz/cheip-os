@@ -134,9 +134,14 @@ export component AppWindow inherits Window {
     property <bool> awake: !Shell.screen-off;
     property <bool> system-app: Shell.app-id == "calendar" || Shell.app-id == "notes" || Shell.app-id == "camera" || Shell.app-id == "settings" || Shell.app-id == "phone" || Shell.app-id == "messages" || Shell.app-id == "browser" || Shell.app-id == "files" || Shell.app-id == "clock" || Shell.app-id == "calculator" || Shell.app-id == "store" || Shell.app-id == "detox" || Shell.app-id == "2048" || Shell.app-id == "tower" || Shell.app-id == "weather" || Shell.app-id == "music" || Shell.app-id == "radio" || Shell.app-id == "mail" || Shell.app-id == "novagram" || Shell.app-id == "maps" || Shell.app-id == "code" || Shell.app-id == "remote";
 
-    // Avanzamento del gesto di chiusura (0 = app intera, 1 = scheda piccola)
-    property <float> drag-p: min(1, max(0, Shell.close-drag / 420px));
+    // The bottom edge follows a short pull, with more resistance as it rises.
+    property <float> drag-p: clamp(1.65 * Shell.close-drag / max(1px, Shell.close-drag + root.height * 0.30), 0, 1);
     property <bool> dragging: Shell.close-drag > 0px;
+    // Only the settled app belongs in its preview. The system bars stay
+    // on screen as the preview moves, and still appear in user screenshots.
+    out property <bool> can-capture-app: host.visible && host.built && !host.moving && host.splash-a <= 0.01;
+    in property <bool> capturing-app;
+    property <bool> capturing: Shell.capturing || root.capturing-app;
     // Quick settings all the way down and at rest: their opaque panel covers
     // the window, so what is under it is not drawn. It was, every frame the
     // tiles opened or the notifications scrolled, the whole home or app.
@@ -149,8 +154,11 @@ export component AppWindow inherits Window {
     // or under it changes while it slides, so each is drawn once into a
     // texture and moved, not walked and drawn again on every frame
     property <bool> controls-moving: controls-slide.visible && !root.under-controls;
-    // On-screen keyboard: open while a text field has focus, apps shrink above it
-    property <bool> kb-open: TextInputInterface.text-input-focused || (Shell.wl-app && Shell.wl-kb && Shell.app-open) || (Shell.app-open && Shell.app-id == "code" && CodeG.typing);
+    // Check keyboard requests first. Otherwise every app launch invalidates
+    // the home grid's bottom inset and forces Skia to redraw all the icons.
+    property <bool> kb-open: TextInputInterface.text-input-focused
+        || (Shell.wl-kb && Shell.wl-app && Shell.app-open)
+        || (CodeG.typing && Shell.app-open && Shell.app-id == "code");
     property <length> kb-h: root.kb-open ? kb.height : 0px;
     // Landscape on a phone: the three buttons move to a rail on the right
     // (as Android does), the apps get the width minus the rail. A tablet on
@@ -190,6 +198,7 @@ export component AppWindow inherits Window {
         width: root.width; height: root.height; inset: root.bottom-h; inset-r: root.side-w;
         shown: Shell.screen == ScreenId.home && !Shell.app-open;
         app-closing: host.t > 0.02;
+        carrying-icon: host.from-icon && host.t > 0.002;
         // Never paint the home behind a full-screen app: the app is opaque and
         // covers it, and a translucent home is a full-screen layer to blend.
         // Lite hides it at once; on the GPU only once the window has fully grown
@@ -211,7 +220,8 @@ export component AppWindow inherits Window {
     // blend it back, every frame of every app animation
     Rectangle {
         width: root.width; height: root.height;
-        property <float> a: (Shell.app-open || Shell.screen == ScreenId.switcher) ? 0.85 * (1 - root.drag-p) : 0;
+        property <float> a: Shell.screen == ScreenId.switcher ? 0.85
+            : Shell.app-open ? 0.58 * (1 - root.drag-p) : 0;
         animate a { duration: root.dragging ? 0ms : Theme.slow; easing: Theme.ease; }
         background: Theme.surface.with-alpha(self.a);
         visible: self.a > 0.01 && home.visible;
@@ -232,39 +242,56 @@ export component AppWindow inherits Window {
         visible: root.awake && self.opacity > 0.01 && !root.under-controls;
     }
 
+    // A second tap must not reach the launcher through the growing window.
+    // Navigation gestures and buttons are above this layer.
+    if Shell.app-open && !host.landed: TouchArea { }
+
     // Finestra app: nasce dall'icona toccata e si espande a tutto schermo.
     // Col gesto dal basso si rimpicciolisce seguendo il dito.
     host := Rectangle {
-        // One animated value drives the whole window: 0 = the icon, 1 = full screen.
-        // The start icon (from-x/y/size) is read every frame, so a new tap always
-        // grows from the icon just touched, never from the previous app's icon
+        // Accelerate out of the icon, then brake to rest at full size. The
+        // window and its contents share one clock, including on interruption.
+        property <bool> from-icon: !Theme.lite && !Shell.from-widget && Shell.from-h < 0px;
+        property <float> fling: 0;
+        property <duration> return-time: Theme.app-out - 90ms * self.fling;
         property <float> t: Shell.app-open ? 1 : 0;
-        // Material emphasized curves: opening decelerates long and soft,
-        // closing is quicker (the window was already moving with the finger)
-        // 330 ms in, 300 ms out: long enough to read as one movement, short
-        // enough that the Adreno 305 never drops a visible run of frames
-        // 0.6.21: longer and softer (430 ms in, 380 ms out). At 30 to 50
-        // fps a 300 ms move showed six or seven frames and read as a jump.
-        // Closing eases in and out (it starts from rest when the back key
-        // or the home button closes it), opening decelerates
-        // 0.6.48: slower still, on curves without a burst at the start
-        animate t { duration: Shell.app-open ? Theme.app-in : Theme.app-out; easing: Shell.app-open ? Theme.glide : Theme.settle; }
-        // Closing gesture: follows the finger 1:1, and on release everything
-        // (size and height) glides from where the finger left it: no jump
+        animate t {
+            duration: Shell.app-open ? Theme.app-in : self.return-time;
+            easing: Shell.app-open ? (self.from-icon ? cubic-bezier(0.45, 0.10, 0, 1) : Theme.glide)
+                : (self.fling > 0 ? cubic-bezier(0.23, 0.38, 0.23, 1) : Theme.settle);
+        }
+        property <bool> landed: self.t >= 1 && Shell.app-open;
+
+        // A cancelled swipe springs back. On release into Home, let the
+        // window keep shrinking from its current size.
         property <float> dp: root.drag-p;
-        animate dp { duration: root.dragging ? 0ms : 460ms; easing: Theme.glide; }
-        property <length> lift: Shell.close-drag;
-        animate lift { duration: root.dragging ? 0ms : 460ms; easing: Theme.glide; }
+        animate dp {
+            duration: root.dragging ? 0ms : Shell.app-open ? 300ms : self.return-time;
+            easing: Shell.app-open ? Theme.ease : cubic-bezier(0.5, 0, 0.8, 0.55);
+        }
         property <length> card-w: root.width * (1 - 0.42 * self.dp);
         property <length> card-h: root.height * (1 - 0.42 * self.dp);
         property <length> to-x: (root.width - self.card-w) / 2;
-        property <length> to-y: (root.height - self.card-h) / 2 - self.lift * 0.35;
-        x: Shell.from-x + (self.to-x - Shell.from-x) * self.t;
-        y: Shell.from-y + (self.to-y - Shell.from-y) * self.t;
-        width: Shell.from-size + (self.card-w - Shell.from-size) * self.t;
+        property <length> to-y: (root.height - self.card-h) / 2 - root.height * 0.05 * self.dp;
+
+        // Move off-axis icons toward the centre ahead of the expansion. The
+        // shorter height early on keeps the opening round. Both offsets go
+        // to zero at the endpoints, so there is no rebound or handoff jump.
+        property <float> arc: self.from-icon ? self.t * (1 - self.t) : 0;
+        // Keep that path if interrupted. Once the app has opened, take a
+        // more direct route home so the icon never swings out to the side.
+        property <length> lead: ((root.width - Shell.from-size) / 2 - Shell.from-x)
+            * self.arc * (self.built ? 0.2 : 1.5 - self.t);
         property <length> from-h: Shell.from-h >= 0px ? Shell.from-h : Shell.from-size;
-        height: self.from-h + (self.card-h - self.from-h) * self.t;
-        border-radius: (Shell.from-widget ? Shell.from-r : Shell.from-h >= 0px ? 20px : Shell.from-size * 0.4) * (1 - self.t) + 32px * min(1, self.dp * 4) * self.t;
+        property <length> trim: (self.card-h - self.from-h) * 0.20 * self.arc;
+        x: Shell.from-x + (self.to-x - Shell.from-x) * self.t + self.lead;
+        y: Shell.from-y + (self.to-y - Shell.from-y) * self.t + self.trim / 2;
+        width: Shell.from-size + (self.card-w - Shell.from-size) * self.t;
+        height: self.from-h + (self.card-h - self.from-h) * self.t - self.trim;
+        property <length> radius: self.from-icon
+            ? min(self.width / 2, self.height / 2, Shell.from-size * 0.75, min(root.width, root.height) * (1 - self.t))
+            : (Shell.from-widget ? Shell.from-r : Shell.from-h >= 0px ? 20px : Shell.from-size * 0.4) * (1 - self.t);
+        border-radius: max(self.radius, 32px * min(1, self.dp * 4) * self.t);
         // Under the quick settings a built-in app is skipped or cached like
         // the home. A Wayland app is left as it is: it is one texture, and
         // one that can change every frame (a video) would only refill a cache
@@ -277,7 +304,7 @@ export component AppWindow inherits Window {
 
         // While the window moves (opening, closing, the swipe) draw the app's
         // picture: one texture instead of the whole app tree every frame
-        property <bool> moving: root.dragging || self.t < 0.999 || self.dp > 0.001;
+        property <bool> moving: root.dragging || self.dp > 0.001 || !self.landed;
         property <bool> use-shot: Shell.has-app-shot && self.moving;
         // No picture yet (first opening): a splash, the app's icon on its
         // surface, like Android. The live app is drawn only once the window
@@ -285,7 +312,7 @@ export component AppWindow inherits Window {
         property <bool> splash: self.moving && !self.use-shot;
         // fades out over the live app once it has grown (a short crossfade)
         property <float> splash-a: self.splash ? 1 : 0;
-        animate splash-a { duration: self.splash ? 0ms : 160ms; easing: Theme.ease; }
+        animate splash-a { duration: self.splash ? 0ms : 100ms; easing: Theme.ease; }
         if host.splash-a > 0.01 && !host.use-shot: Rectangle {
             z: 1;
             opacity: host.splash-a;
@@ -303,25 +330,29 @@ export component AppWindow inherits Window {
             }
         }
         if host.use-shot: Image {
-            x: 0; y: 0; width: parent.width; height: parent.height;
+            // Reveal a centre crop of the preview on the way in. On the
+            // way back the whole app follows the window down to its icon.
+            property <float> zoom: host.from-icon && !host.built
+                ? 1 - (1 - host.t) * (0.5 - 0.22 * host.t) : 0;
+            width: max(parent.width, host.card-w * self.zoom);
+            height: max(parent.height, host.card-h * self.zoom);
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
             source: Shell.app-shot;
             image-fit: cover;
-            vertical-alignment: top;
+            vertical-alignment: host.from-icon ? center : top;
         }
-        // Near the icon the picture turns into the icon itself, so the window
-        // is born from it and goes back into it with no jump. Colours with
-        // alpha, not an opacity: no layer to blend on each frame
-        property <float> icon-a: host.use-shot && (Shell.from-h < 0px || Shell.from-widget) && !root.dragging ? max(0, min(1, (0.42 - self.t) / 0.3)) : 0;
+        // Fade the glyph into its tile before revealing the picture underneath.
+        // On the way back this hides the app text before the glyph appears.
+        property <float> icon-a: !host.use-shot || root.dragging ? 0
+            : self.from-icon && !self.built ? clamp((0.14 - self.t) / 0.13, 0, 1)
+            : Shell.from-h < 0px || Shell.from-widget ? clamp((0.46 - self.t) / 0.36, 0, 1) : 0;
         if host.icon-a > 0.01: Rectangle {
             z: 2;
-            background: (Shell.from-widget ? Shell.from-color : Shell.app-has-picture ? Theme.surface : Theme.primary-container).with-alpha(host.icon-a);
-            if !Shell.app-has-picture && !Shell.from-widget: Icon { d: Shell.app-glyph; size: min(parent.width, parent.height) * 0.5; tint: Theme.on-primary-container.with-alpha(host.icon-a); }
-            if Shell.app-has-picture && !Shell.from-widget: Image { width: min(parent.width, parent.height); height: self.width; source: Shell.app-picture; image-fit: contain; opacity: host.icon-a; }
-        }
-        // the picture's own status bar stays hidden: the real one is fixed
-        if host.use-shot: Rectangle {
-            x: 0; y: 0; width: parent.width; height: 28px * parent.width / root.width;
-            background: Theme.surface;
+            property <float> glyph-a: max(0, host.icon-a * 2 - 1);
+            background: Shell.from-widget ? Shell.from-color.with-alpha(host.icon-a)
+                : (Shell.app-has-picture ? Theme.surface : Theme.primary-container).with-alpha(min(1, host.icon-a * 2));
+            if !Shell.app-has-picture && !Shell.from-widget: Icon { d: Shell.app-glyph; size: min(parent.width, parent.height) * 0.5; tint: Theme.on-primary-container; opacity: parent.glyph-a; }
+            if Shell.app-has-picture && !Shell.from-widget: Image { width: min(parent.width, parent.height); height: self.width; source: Shell.app-picture; image-fit: contain; opacity: parent.glyph-a; }
         }
         // The app itself is built only once the window has grown: building
         // Settings or Files took a whole frame or more at the first frame
@@ -330,7 +361,7 @@ export component AppWindow inherits Window {
         // it closes (destroying it would cost a frame at the start too)
         property <bool> built: Shell.app-open && !self.moving;
         changed moving => { if (!self.moving && Shell.app-open) { self.built = true; } }
-        changed t => { if (self.t < 0.002) { self.built = false; } }
+        changed t => { if (self.t < 0.002) { self.built = false; self.fling = 0; } }
         if host.built: Rectangle {
             x: 0; y: 0;
             width: root.width - root.side-w; height: root.height - root.bottom-h;
@@ -429,6 +460,7 @@ export component AppWindow inherits Window {
             : Theme.on-surface;
     animate bar-fg { duration: 220ms; easing: Theme.ease; }
     if root.awake && Shell.screen == ScreenId.home && !controls-slide.visible && !root.web-full && !(DetoxG.active && !Shell.app-open): StatusBar {
+        visible: !root.capturing-app;
         // (beside the three buttons of a turned phone: the battery was under them)
         system: true; y: 0; x: 0; width: root.width - (Shell.app-open ? root.side-w : 0px);
         fg: rotwrap.bar-fg;
@@ -561,7 +593,7 @@ export component AppWindow inherits Window {
         property <duration> last-t: 0ms;
         Rectangle {
             // no fixed white line over Detox's black (burn-in): the gesture still works
-            visible: !(DetoxG.active && !Shell.app-open);
+            visible: !root.capturing-app && !(DetoxG.active && !Shell.app-open);
             y: parent.height - 10px; width: 108px + 24px * min(1, gbar.d / gbar.recents-d); height: 5px; border-radius: 2.5px;
             background: (Shell.app-open || Shell.controls-open) ? Theme.on-surface.with-alpha(0.6) : Style.wp-ink.with-alpha(0.75);
         }
@@ -606,6 +638,9 @@ export component AppWindow inherits Window {
                         // an app's info page over the home goes too
                         // home: every sheet and popup over the home or an app goes too
                         AppOpts.open = false; Shell.widget-picker = false; Sys.hero-sheet = false; Sys.w-style-sheet = false; Shell.folder-open = false; DetoxG.picking = false; WebG.home-sheet = false; if (Pick.open) { Pick.cancel(); } WebG.menu-open = false; WebG.tabs-open = false; WebG.editing = false; Shell.volume-hud = false;
+                        if (Shell.app-open && !Theme.lite) {
+                            host.fling = clamp(parent.vy / 1.6, 0, 1);
+                        }
                         Shell.close-app();
                         Shell.searching = false;
                         Shell.edit-mode = false;
@@ -622,6 +657,7 @@ export component AppWindow inherits Window {
     // Three-button navigation: back, home, recents
     // landscape phone: recents on top, home, back at the bottom
     if root.unlocked && !root.kb-open && Sys.nav-buttons && root.side-w > 0px && !(DetoxG.active && !Shell.app-open): Rectangle {
+        visible: !root.capturing-app;
         x: root.width - root.side-w; width: root.side-w; y: 0; height: root.height;
         background: Shell.app-open || AppOpts.open ? Theme.surface : transparent;
         VerticalLayout {
@@ -656,6 +692,7 @@ export component AppWindow inherits Window {
         }
     }
     if root.unlocked && Sys.nav-buttons && root.side-w == 0px && !(DetoxG.active && !Shell.app-open): Rectangle {
+        visible: !root.capturing-app;
         y: root.height - root.nav-h; height: root.nav-h;
         background: Shell.app-open || AppOpts.open ? Theme.surface : transparent;
         // a wide screen keeps the keys together in the middle, not spread out
@@ -1018,13 +1055,14 @@ export component AppWindow inherits Window {
     }
 
     if Sys.show-fps: Rectangle {
+        visible: !root.capturing-app;
         x: 8px; y: 30px; width: fpst.preferred-width + 16px; height: 24px; border-radius: 12px;
         background: #000000c0;
         fpst := Text { text: Sys.fps-text; color: #7dff9a; font-size: 12px; font-weight: 700; }
     }
 
     // No backlight control (UEFI framebuffer): dim with black on top. AMOLED: darker pixels are dimmer
-    if !Sys.has-backlight && Sys.brightness < 0.98 && !Shell.capturing: Rectangle {
+    if !Sys.has-backlight && Sys.brightness < 0.98 && !root.capturing: Rectangle {
         background: #000000.with-alpha((1 - max(0.08, Sys.brightness)) * 0.9);
     }
 
@@ -1136,7 +1174,7 @@ export component AppWindow inherits Window {
     // Boot animation on top of everything, removes itself when done
     if Shell.show-splash: BootSplash { width: root.width; height: root.height; }
     // Night Light: an amber layer over everything, touches go through
-    if Sys.night-alpha > 0.001 && !Shell.capturing: Rectangle {
+    if Sys.night-alpha > 0.001 && !root.capturing: Rectangle {
         background: #ffa64d.with-alpha(Sys.night-alpha);
         animate background { duration: 1200ms; easing: Theme.ease; }
     }

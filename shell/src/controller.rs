@@ -2250,7 +2250,7 @@ fn nothing_drawn(g: &Shell) -> bool {
     g.get_wl_app() && !g.get_wl_has_frame()
 }
 
-/// Picture of the app on screen, a third of the size (240 x 427): one
+/// Picture of the app on screen at half resolution: one
 /// offscreen render and a read back, taken while the app is still full screen
 fn capture_app(ui: &AppWindow) {
     let g = ui.global::<Shell>();
@@ -2267,6 +2267,11 @@ fn capture_app(ui: &AppWindow) {
         g.set_has_app_shot(false);
         return;
     }
+    // A quick swipe or Back can interrupt the opening. Keep the last good
+    // picture instead of saving the shrinking home and a preview of itself.
+    if !ui.get_can_capture_app() {
+        return;
+    }
     thread_local! {
         static LAST_CAP: RefCell<(String, Option<std::time::Instant>)> = const { RefCell::new((String::new(), None)) };
     }
@@ -2278,9 +2283,9 @@ fn capture_app(ui: &AppWindow) {
         return;
     }
     LAST_CAP.with(|lc| *lc.borrow_mut() = (id.clone(), Some(std::time::Instant::now())));
-    ui.global::<Shell>().set_capturing(true);
+    ui.set_capturing_app(true);
     let buf = ui.window().take_snapshot();
-    ui.global::<Shell>().set_capturing(false);
+    ui.set_capturing_app(false);
     let buf = match buf {
         Ok(b) => b,
         Err(e) => {

@@ -410,6 +410,41 @@ fn main() {
     let set = ui.global::<Settings>();
     let open = |id: &str| shell.invoke_open_app(id.into(), 152.0, 300.0, 56.0);
 
+    // CHEIP_ONLY=launch: interrupt a launch, then open the same app again.
+    // Neither the moving window nor the splash belongs in recents.
+    if std::env::var("CHEIP_ONLY").as_deref() == Ok("launch") {
+        ctx.advance(1500);
+        shell.invoke_unlock();
+        ctx.advance(800);
+        open("calculator");
+        ctx.advance(96);
+        ctx.shot("launch-opening");
+        assert!(!ui.get_can_capture_app(), "the opening was already capturable");
+        // Tap the grid again while the launcher is still visible underneath.
+        let position = slint::LogicalPosition::new(54.0, 174.0);
+        let button = slint::platform::PointerEventButton::Left;
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        assert_eq!(shell.get_app_id().as_str(), "calculator");
+        ui.invoke_hw_back();
+        ctx.advance(500);
+        assert!(!shell.get_app_open());
+        open("calculator");
+        assert!(!shell.get_has_app_shot(), "the interrupted launch was saved");
+        ctx.advance(240);
+        ctx.shot("launch-approach");
+        assert!(!ui.get_can_capture_app(), "the second launch skipped the animation");
+        // Render each frame through the handoff. One large advance skips the fade.
+        for _ in 0..7 {
+            ctx.advance(16);
+            assert!(!ui.get_can_capture_app(), "the splash was still fading");
+        }
+        ctx.advance(192);
+        ctx.shot("launch-settled");
+        assert!(ui.get_can_capture_app(), "the live app never took over");
+        return;
+    }
+
     // CHEIP_ONLY=settings: the Settings pages one by one (CHEIP_PAGES, comma separated)
     if std::env::var("CHEIP_ONLY").map(|v| v == "settings").unwrap_or(false) {
         ctx.advance(1500);
