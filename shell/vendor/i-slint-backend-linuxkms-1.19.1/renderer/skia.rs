@@ -258,6 +258,12 @@ impl SkiaRendererAdapter {
 }
 
 impl crate::fullscreenwindowadapter::FullscreenRenderer for SkiaRendererAdapter {
+    fn take_app_preview(
+        &self,
+    ) -> Option<i_slint_core::graphics::SharedPixelBuffer<i_slint_core::graphics::Rgba8Pixel>> {
+        self.renderer.take_app_preview()
+    }
+
     fn as_core_renderer(&self) -> &dyn i_slint_core::renderer::Renderer {
         &self.renderer
     }

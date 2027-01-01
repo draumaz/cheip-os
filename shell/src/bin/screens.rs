@@ -410,6 +410,84 @@ fn main() {
     let set = ui.global::<Settings>();
     let open = |id: &str| shell.invoke_open_app(id.into(), 152.0, 300.0, 56.0);
 
+    // CHEIP_ONLY=launch: interrupt a launch, then open the same app again.
+    // Neither the moving window nor the splash belongs in recents.
+    if std::env::var("CHEIP_ONLY").as_deref() == Ok("launch") {
+        ctx.advance(1500);
+        shell.invoke_unlock();
+        ctx.advance(800);
+        open("calculator");
+        ctx.advance(96);
+        ctx.shot("launch-opening");
+        assert!(!ui.get_can_capture_app(), "the opening was already capturable");
+        // Tap the grid again while the launcher is still visible underneath.
+        let position = slint::LogicalPosition::new(54.0, 174.0);
+        let button = slint::platform::PointerEventButton::Left;
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        assert_eq!(shell.get_app_id().as_str(), "calculator");
+        ui.invoke_hw_back();
+        ctx.advance(500);
+        assert!(!shell.get_app_open());
+        open("calculator");
+        assert!(!shell.get_has_app_shot(), "the interrupted launch was saved");
+        ctx.advance(240);
+        ctx.shot("launch-approach");
+        assert!(!ui.get_can_capture_app(), "the second launch skipped the animation");
+        // Render each frame through the handoff. One large advance skips the fade.
+        for _ in 0..7 {
+            ctx.advance(16);
+            assert!(!ui.get_can_capture_app(), "the splash was still fading");
+        }
+        ctx.advance(192);
+        ctx.shot("launch-settled");
+        assert!(ui.get_can_capture_app(), "the live app never took over");
+
+        // The same short movement stays in the app after a pause, but goes
+        // home on a quick release, even with two moves per frame.
+        let size = ui.window().size().to_logical(ui.window().scale_factor());
+        let point = |dy| slint::LogicalPosition::new(size.width / 2.0, size.height - 10.0 - dy);
+        for hold in [true, false] {
+            window.dispatch_event(WindowEvent::PointerPressed { position: point(0.0), button });
+            for dy in [12.0, 24.0] {
+                if !hold {
+                    window.dispatch_event(WindowEvent::PointerMoved { position: point(dy - 1.0) });
+                }
+                ctx.advance(10);
+                window.dispatch_event(WindowEvent::PointerMoved { position: point(dy) });
+            }
+            if hold { ctx.advance(240); }
+            window.dispatch_event(WindowEvent::PointerReleased { position: point(24.0), button });
+            ctx.advance(480);
+            assert_eq!(shell.get_app_open(), hold, "unexpected result of the short pull");
+        }
+
+        // The incoming card must replace the shrinking window in the same
+        // frame. A separate 400 ms timer left just wallpaper in this gap.
+        open("calculator");
+        ctx.advance(720);
+        ui.invoke_hw_recents();
+        assert!(shell.get_screen() == ScreenId::Switcher);
+        ctx.advance(352);
+        ctx.shot("recents-handoff");
+        ctx.advance(224);
+        ctx.shot("recents-settled");
+        // Compare inside the card, away from its border and memory label.
+        let scale = ui.window().scale_factor();
+        let card = |frame: &image::RgbImage| {
+            image::imageops::crop_imm(
+                frame,
+                ((shell.get_from_x() + shell.get_from_size() * 0.2) * scale) as u32,
+                ((shell.get_from_y() + shell.get_from_h() * 0.2) * scale) as u32,
+                (shell.get_from_size() * 0.6 * scale) as u32,
+                (shell.get_from_h() * 0.5 * scale) as u32,
+            ).to_image()
+        };
+        let frames = &ctx.frames[ctx.frames.len() - 2..];
+        assert!(card(&frames[0]) == card(&frames[1]), "missing card during switcher handoff");
+        return;
+    }
+
     // CHEIP_ONLY=settings: the Settings pages one by one (CHEIP_PAGES, comma separated)
     if std::env::var("CHEIP_ONLY").map(|v| v == "settings").unwrap_or(false) {
         ctx.advance(1500);

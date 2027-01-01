@@ -68,6 +68,8 @@ mod display;
 pub use display::set_runtime_rotation;
 #[cfg(all(target_os = "linux", feature = "renderer-femtovg"))]
 pub use renderer::femtovg::scaled_frame_preview;
+#[cfg(target_os = "linux")]
+pub use fullscreenwindowadapter::take_app_preview;
 pub use display::{frame_rate, hold_full_rate, note_input, panel_refresh_hz, set_frame_rate};
 #[cfg(target_os = "linux")]
 pub use calloop_backend::{set_clipboard_hook, set_touch_hook};

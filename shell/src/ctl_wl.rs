@@ -89,7 +89,60 @@ pub fn recent_frame(ui: &AppWindow, id: &str) -> Option<SharedPixelBuffer<Rgba8P
     if id.is_empty() || ui.get_preview_app() != id || !FRAME_APP.with(|app| app.borrow().as_str() == id) {
         return None;
     }
-    i_slint_backend_linuxkms::scaled_frame_preview()
+    let mut frame = i_slint_backend_linuxkms::scaled_frame_preview()?;
+    let size = ui.window().size().to_logical(ui.window().scale_factor());
+    let sys = ui.global::<crate::Sys>();
+    clear_preview_bars(&mut frame, size.height, sys.get_nav_buttons(), sys.get_gesture_nav());
+    Some(frame)
+}
+
+// A fresh snapshot hides the system bars before drawing. The retained
+// frame already contains them, so clear their pixels in the small copy.
+// Do this before the centre crop to keep the clock and controls stationary.
+#[cfg(any(feature = "device", test))]
+fn clear_preview_bars(frame: &mut SharedPixelBuffer<Rgba8Pixel>, logical_height: f32, buttons: bool, pill: bool) {
+    let (w, h) = (frame.width() as usize, frame.height() as usize);
+    if w == 0 || h == 0 || logical_height <= 0.0 {
+        return;
+    }
+    let scale = h as f32 / logical_height;
+    let rows = |n: f32| ((n * scale).ceil() as usize).min(h);
+    let pixels = frame.make_mut_slice();
+    // Status and three-button bars reserve the full row. The leading
+    // edge contains their background, outside the symbols and labels.
+    let bottom = if buttons { rows(40.0) } else { 0 };
+    for y in (0..rows(28.0)).chain(h - bottom..h) {
+        let row = &mut pixels[y * w..(y + 1) * w];
+        let background = row[0];
+        row.fill(background);
+    }
+    if pill && !buttons {
+        // A pill overlays the app. Keep the content on either side intact.
+        let half = rows(55.0).min(w / 2);
+        let x = w / 2 - half;
+        let src = (h - rows(12.0)) * w + x;
+        for y in h - rows(11.0)..h - rows(4.0) {
+            pixels.copy_within(src..src + half * 2, y * w + x);
+        }
+    }
+}
+
+#[test]
+fn retained_preview_keeps_controls_out_of_the_moving_app() {
+    for (buttons, pill) in [(false, false), (false, true), (true, false)] {
+        let mut frame = SharedPixelBuffer::<Rgba8Pixel>::new(360, 640);
+        let at = |x: usize, y: usize| y * 360 + x;
+        for (x, y) in [(20, 15), (180, 300), (180, 633), (70, 633), (290, 615)] {
+            frame.make_mut_slice()[at(x, y)].r = 255;
+        }
+        clear_preview_bars(&mut frame, 640.0, buttons, pill);
+        let lit = |x, y| frame.as_slice()[at(x, y)].r != 0;
+        assert!(!lit(20, 15));
+        assert!(lit(180, 300));
+        assert_eq!(lit(180, 633), !buttons && !pill);
+        assert_eq!(lit(70, 633), !buttons);
+        assert_eq!(lit(290, 615), !buttons);
+    }
 }
 
 /// The UI took a frame from the compositor: with the rendering notifier,

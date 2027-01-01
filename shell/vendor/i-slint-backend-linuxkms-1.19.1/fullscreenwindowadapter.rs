@@ -19,7 +19,21 @@ use crate::display::RenderingRotation;
 #[cfg(all(test, enable_skia))]
 mod tests;
 
+type AppPreview = i_slint_core::graphics::SharedPixelBuffer<i_slint_core::graphics::Rgba8Pixel>;
+
+/// Returns a half-resolution premultiplied RGBA app preview if supported.
+/// Other renderers keep the usual window snapshot path.
+pub fn take_app_preview(window: &i_slint_core::api::Window) -> Option<AppPreview> {
+    let adapter = i_slint_core::window::WindowInner::from_pub(window).window_adapter();
+    let internal = adapter.internal(i_slint_core::InternalToken)?;
+    let fullscreen = (internal as &dyn core::any::Any).downcast_ref::<FullscreenWindowAdapter>()?;
+    fullscreen.renderer.take_app_preview()
+}
+
 pub trait FullscreenRenderer {
+    fn take_app_preview(&self) -> Option<AppPreview> {
+        None
+    }
     fn as_core_renderer(&self) -> &dyn i_slint_core::renderer::Renderer;
     fn render_and_present(&self, rotation: RenderingRotation)
     -> Result<DrawOutcome, PlatformError>;

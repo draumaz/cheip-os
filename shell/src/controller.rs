@@ -2239,6 +2239,45 @@ pub fn grid_apps(st: &State) -> Vec<(String, String, bool, Option<PathBuf>)> {
     all
 }
 
+// The running indicators refresh shortly after every launch. Replacing
+// both models discards every tile, including rasterized SVGs that would
+// have to be drawn again on the first frame of a swipe home.
+fn refresh_app_rows(current: ModelRc<AppEntry>, rows: Vec<AppEntry>) -> ModelRc<AppEntry> {
+    use slint::Model;
+    if current.row_count() != rows.len() {
+        return model(rows);
+    }
+    for (i, (old, mut row)) in current.iter().zip(rows).enumerate() {
+        // A folder gets a new model in entry(). ModelRc compares identity.
+        if row.folder && old.folder && row.kids.iter().eq(old.kids.iter()) {
+            row.kids = old.kids.clone();
+        }
+        if row != old {
+            current.set_row_data(i, row);
+        }
+    }
+    current
+}
+
+#[test]
+fn launcher_refresh_keeps_unchanged_tiles_and_updates_badges_and_folders() {
+    use slint::Model;
+    let folder = || AppEntry { folder: true, kids: model(vec![MiniIcon::default()]), ..Default::default() };
+    let rows = model(vec![folder(), AppEntry::default()]);
+    let kids = rows.row_data(0).unwrap().kids;
+    let active = AppEntry { running: true, badge: 2, ..Default::default() };
+    let updated = refresh_app_rows(rows.clone(), vec![folder(), active.clone()]);
+    assert!(updated == rows);
+    assert!(updated.row_data(0).unwrap().kids == kids);
+    assert_eq!(updated.row_data(1), Some(active));
+
+    let changed = AppEntry { folder: true, kids: model(vec![]), ..Default::default() };
+    let updated = refresh_app_rows(rows, vec![changed, AppEntry::default()]);
+    assert_eq!(updated.row_data(0).unwrap().kids.row_count(), 0);
+    let empty = refresh_app_rows(updated, vec![]);
+    assert_eq!(empty.row_count(), 0);
+}
+
 pub fn push_apps(ui: &AppWindow, st: &State) {
     let q = st.search.to_lowercase();
     let grid: Vec<AppEntry> = if q.is_empty() {
@@ -2257,8 +2296,8 @@ pub fn push_apps(ui: &AppWindow, st: &State) {
         .collect::<Vec<_>>();
     let g = ui.global::<Shell>();
     g.set_dock_full(dock.len() >= crate::store::DOCK_MAX);
-    g.set_apps(model(grid));
-    g.set_dock(model(dock));
+    g.set_apps(refresh_app_rows(g.get_apps(), grid));
+    g.set_dock(refresh_app_rows(g.get_dock(), dock));
 }
 
 fn remove_demo_android(id: &str) {
@@ -2268,6 +2307,8 @@ fn remove_demo_android(id: &str) {
 thread_local! {
     /// Last picture of each recent app, for the switcher
     static SHOTS: RefCell<std::collections::HashMap<String, slint::Image>> = RefCell::new(Default::default());
+    /// Throttle repeated captures within one visit, even when a swipe is canceled.
+    static LAST_CAP: std::cell::Cell<Option<web_time::Instant>> = const { std::cell::Cell::new(None) };
 }
 
 /// An outside app is on screen and has not drawn anything yet
@@ -2275,8 +2316,51 @@ fn nothing_drawn(g: &Shell) -> bool {
     g.get_wl_app() && !g.get_wl_has_frame()
 }
 
-/// Half-size picture for Recents. The scaled KMS surface retains its latest
-/// frame, so a swipe can use it without rendering the whole app a second time.
+// Renderers without a direct preview produce a full-size snapshot. Downsample
+// on the worker, preserving a 2 x 2 box filter for text in the recent apps.
+fn half_snapshot(
+    buf: &slint::SharedPixelBuffer<slint::Rgba8Pixel>,
+) -> slint::SharedPixelBuffer<slint::Rgba8Pixel> {
+    let (w, h) = (buf.width() as usize, buf.height() as usize);
+    let raw = buf.as_bytes();
+    let (tw, th) = (w / 2, h / 2);
+    let mut out = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(tw as u32, th as u32);
+    let rgba = out.make_mut_bytes();
+    let stride = w * 4;
+    for y in 0..th {
+        let r0 = (y * 2) * stride;
+        let r1 = r0 + stride;
+        let drow = y * tw * 4;
+        for x in 0..tw {
+            let s0 = r0 + x * 8;
+            let s1 = r1 + x * 8;
+            let d = drow + x * 4;
+            for c in 0..3 {
+                let sum = raw[s0 + c] as u16
+                    + raw[s0 + 4 + c] as u16
+                    + raw[s1 + c] as u16
+                    + raw[s1 + 4 + c] as u16;
+                rgba[d + c] = ((sum + 2) >> 2) as u8;
+            }
+            rgba[d + 3] = 255;
+        }
+    }
+    out
+}
+
+#[test]
+fn preview_averages_each_block_and_skips_odd_edges() {
+    let mut src = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(5, 3);
+    for (i, p) in src.make_mut_slice().iter_mut().enumerate() {
+        let value = if i >= 10 || i % 5 == 4 { 255 } else { i as u8 };
+        *p = slint::Rgba8Pixel { r: value, g: value / 2, b: 255 - value, a: 255 };
+    }
+    let card = half_snapshot(&src);
+    assert_eq!((card.width(), card.height()), (2, 1));
+    assert_eq!(card.as_bytes(), &[3, 1, 252, 255, 5, 2, 250, 255]);
+}
+
+/// Take a half-resolution picture while the app is still full screen.
 fn capture_app(ui: &AppWindow) {
     let g = ui.global::<Shell>();
     if !g.get_app_open() {
@@ -2292,18 +2376,19 @@ fn capture_app(ui: &AppWindow) {
         g.set_has_app_shot(false);
         return;
     }
-    thread_local! {
-        static LAST_CAP: RefCell<(String, Option<std::time::Instant>)> = const { RefCell::new((String::new(), None)) };
+    // A quick swipe or Back can interrupt the opening. Keep the last good
+    // picture instead of saving the shrinking home and a preview of itself.
+    if !ui.get_can_capture_app() {
+        return;
     }
-    let fresh = LAST_CAP.with(|lc| {
-        let b = lc.borrow();
-        b.0 == id && b.1.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(1500))
-    });
+    let fresh = LAST_CAP.get().is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(1500));
     if fresh && SHOTS.with(|m| m.borrow().contains_key(&id)) {
         return;
     }
-    LAST_CAP.with(|lc| *lc.borrow_mut() = (id.clone(), Some(std::time::Instant::now())));
-    let start = std::time::Instant::now();
+    let start = web_time::Instant::now();
+    LAST_CAP.set(Some(start));
+    // The scaled FemtoVG surface already has the settled frame. Reuse
+    // it synchronously so the first swipe frame has its preview.
     #[cfg(feature = "device")]
     if let Some(preview) = crate::ctl_wl::recent_frame(ui, &id) {
         if std::env::var_os("CHEIP_RECENTS_TIMING").is_some() {
@@ -2312,9 +2397,14 @@ fn capture_app(ui: &AppWindow) {
         store_preview(ui, id, preview);
         return;
     }
-    g.set_capturing(true);
-    let buf = ui.window().take_snapshot();
-    g.set_capturing(false);
+    ui.set_capturing_app(true);
+    #[cfg(feature = "device-skia")]
+    let preview = i_slint_backend_linuxkms::take_app_preview(ui.window());
+    #[cfg(not(feature = "device-skia"))]
+    let preview: Option<slint::SharedPixelBuffer<slint::Rgba8Pixel>> = None;
+    let small = preview.is_some();
+    let buf = preview.map_or_else(|| ui.window().take_snapshot(), Ok);
+    ui.set_capturing_app(false);
     let buf = match buf {
         Ok(b) => b,
         Err(e) => {
@@ -2333,23 +2423,8 @@ fn capture_app(ui: &AppWindow) {
     if w < 2 || h < 2 {
         return;
     }
-    // Other backends and filtered or rotated scenes use a fresh snapshot.
-    // Downsample it on a worker, and only hand the preview back to the UI.
     crate::bg(move || {
-        let (tw, th) = (w / 2, h / 2);
-        let mut out = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(tw as u32, th as u32);
-        let raw = buf.as_bytes();
-        let stride = w * 4;
-        for (i, dst) in out.make_mut_bytes().chunks_exact_mut(4).enumerate() {
-            let a = (i / tw * 2) * stride + i % tw * 8;
-            let b = a + stride;
-            for c in 0..3 {
-                let sum = raw[a + c] as u16 + raw[a + 4 + c] as u16
-                    + raw[b + c] as u16 + raw[b + 4 + c] as u16;
-                dst[c] = ((sum + 2) >> 2) as u8;
-            }
-            dst[3] = 255;
-        }
+        let out = if small { buf } else { half_snapshot(&buf) };
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ui) = ui_handle() {
                 store_preview(&ui, id, out);
@@ -2373,7 +2448,8 @@ fn store_preview(ui: &AppWindow, id: String, buf: slint::SharedPixelBuffer<slint
         }
         return;
     }
-    let img = slint::Image::from_rgba8(buf);
+    // Direct previews are premultiplied. The box filter emits opaque pixels.
+    let img = slint::Image::from_rgba8_premultiplied(buf);
     if current {
         g.set_app_shot(img.clone());
         g.set_has_app_shot(true);
@@ -3718,6 +3794,9 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         g.set_controls_open(false);
         g.set_searching(false);
         g.set_screen(ScreenId::Home);
+        // Even a quick return to the same app can show new content.
+        // Keep its last picture for the opening, then allow a new capture.
+        LAST_CAP.set(None);
         g.set_app_open(true);
         push_recents(&ui, &s);
         // the open-app line on the home, after the opening animation
