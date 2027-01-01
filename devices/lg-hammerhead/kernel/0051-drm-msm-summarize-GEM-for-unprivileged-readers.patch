@@ -1,0 +1,88 @@
+From 13c6ae4297fffd18801e426799b715f8c1926485 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Thu, 31 Dec 2026 16:31:38 -0800
+Subject: [PATCH] drm/msm: offer a summary of GEM usage to unprivileged readers
+
+The Cheip launcher reads the Resident line of the GEM report every
+five seconds on the UI thread. With Waydroid active on hammerhead,
+one read retried the report eight times as seq_file grew its buffer.
+Formatting over a thousand objects, VMAs and fences cost more than
+one refresh interval.
+
+Add an opt-in gem_summary parameter. Reuse the same accounting and
+trylocks for the totals without formatting the object list. Keep the
+full report for administrators and skip the rest of an overflowing
+pass when seq_file is going to retry it anyway.
+---
+ drivers/gpu/drm/msm/msm_gem.c | 24 +++++++++++++++++++++---
+ 1 file changed, 21 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/gpu/drm/msm/msm_gem.c b/drivers/gpu/drm/msm/msm_gem.c
+index c4118fde2..60c7dc7bc 100644
+--- a/drivers/gpu/drm/msm/msm_gem.c
++++ b/drivers/gpu/drm/msm/msm_gem.c
+@@ -4,6 +4,7 @@
+  * Author: Rob Clark <robdclark@gmail.com>
+  */
+ 
++#include <linux/capability.h>
+ #include <linux/dma-map-ops.h>
+ #include <linux/moduleparam.h>
+ #include <linux/vmalloc.h>
+@@ -1039,6 +1040,10 @@ int msm_gem_cpu_fini(struct drm_gem_object *obj)
+ }
+ 
+ #ifdef CONFIG_DEBUG_FS
++static bool gem_summary;
++module_param(gem_summary, bool, 0600);
++MODULE_PARM_DESC(gem_summary, "Show only GEM totals to unprivileged debugfs readers");
++
+ void msm_gem_describe(struct drm_gem_object *obj, struct seq_file *m,
+ 		struct msm_gem_stats *stats)
+ {
+@@ -1081,6 +1086,10 @@ void msm_gem_describe(struct drm_gem_object *obj, struct seq_file *m,
+ 		break;
+ 	}
+ 
++	/* The summary uses the same accounting without formatting every BO. */
++	if (!m)
++		goto out;
++
+ 	seq_printf(m, "%08x: %c %2d (%2d) %08llx %p",
+ 			msm_obj->flags, msm_gem_active(obj) ? 'A' : 'I',
+ 			obj->name, kref_read(&obj->refcount),
+@@ -1119,19 +1128,28 @@ void msm_gem_describe(struct drm_gem_object *obj, struct seq_file *m,
+ 	}
+ 
+ 	dma_resv_describe(robj, m);
++out:
+ 	msm_gem_unlock(obj);
+ }
+ 
+ void msm_gem_describe_objects(struct list_head *list, struct seq_file *m)
+ {
+ 	struct msm_gem_stats stats = {};
++	bool details = !READ_ONCE(gem_summary) || capable(CAP_SYS_ADMIN);
+ 	struct msm_gem_object *msm_obj;
+ 
+-	seq_puts(m, "   flags       id ref  offset   kaddr            size     madv      name\n");
++	if (details)
++		seq_puts(m, "   flags       id ref  offset   kaddr            size     madv      name\n");
+ 	list_for_each_entry(msm_obj, list, node) {
+ 		struct drm_gem_object *obj = &msm_obj->base;
+-		seq_puts(m, "   ");
+-		msm_gem_describe(obj, m, &stats);
++
++		if (details) {
++			/* seq_file retries with a larger buffer on overflow. */
++			if (seq_has_overflowed(m))
++				return;
++			seq_puts(m, "   ");
++		}
++		msm_gem_describe(obj, details ? m : NULL, &stats);
+ 	}
+ 
+ 	seq_printf(m, "Total:     %4d objects, %9zu bytes\n",
+-- 
+2.98.0
+

@@ -32,14 +32,15 @@
     "automatic-sleep"
   ],
   "install": "emmc",
-  "notes": "Unofficial D820 test on Cheip OS 0.6.48 with Linux 6.16.12 up to local build #32 and Mesa 26.3.3. The fixes were installed individually. Earlier D821 results are from 0.6.34. Install lk2nd to boot and the OS image to userdata. See README for test coverage.",
+  "notes": "Unofficial D820 test on Cheip OS 0.6.48 with Linux 6.16.12 up to local build #35 and Mesa 26.3.3. The fixes were installed individually. Earlier D821 results are from 0.6.34. Install lk2nd to boot and the OS image to userdata. See README for test coverage.",
   "known_issues": [
     "Wired jack switching passed a simulation only. No physical headphone test.",
     "Bluetooth discovery tested on D820. Pairing and Bluetooth audio untested.",
     "No cellular service or camera verified. Earpiece tested via ALSA only.",
     "Battery temperature unavailable. USB input limited to 500 mA during tests. The battery can drain under load.",
     "Manual s2idle with RTC wake verified, including screen and touch after unplugged sleep. Automatic sleep is disabled. Deep suspend and power consumption are untested.",
-    "Three consecutive warm reboots passed on #32. Earlier experimental boots with changes to touchscreen timing or graphics memory stalled before USB came up.",
+    "Three consecutive warm reboots passed on both #32 and #35. Earlier experimental boots with changes to touchscreen timing or graphics memory stalled before USB came up.",
+    "The first launcher swipes after boot can still hitch on the D820. During sustained motion the measured display cadence is about 59 Hz.",
     "Aurora Store opened from Cheip. The patched kernel passed a launch and focus test without the previous graphics allocation errors. Sign-in, other Android apps and sustained graphics loads are untested."
   ]
 }

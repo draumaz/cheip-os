@@ -1,0 +1,238 @@
+From 9c39a16ac8d84d212bb13896ed6bb8589c9dd6c7 Mon Sep 17 00:00:00 2001
+From: Emma Anderson <workeandrs@gmail.com>
+Date: Thu, 31 Dec 2026 16:31:38 -0800
+Subject: [PATCH] drm/msm/mdp5: overlap command mode page flips with panel
+ transfers
+
+On hammerhead the panel accepts a new frame every 16.96 ms. PP_DONE
+arrives about 13.9 ms after the tear signal. Waiting for it before
+signalling hw_done stalls the next page flip in swap_state, even
+after the registers have been programmed and the event consumed.
+
+Add an optional MSM hook for a single active CRTC without modesetting.
+MDP5 can let the next atomic state swap during a command mode transfer.
+Keep the CRTC commit lock until PP_DONE so that the next commit cannot
+reprogram the hardware. Keep vblank, runtime PM and buffer references
+until the transfer finishes. Save the mixer index before hw_done and
+avoid reading modeset state afterwards. Fall back to the usual commit
+tail if complete_commit has any pipes to release.
+
+On this panel, signalling immediately adds nearly a full transfer to
+input latency. Allow a device to delay the handoff by part of a frame.
+Split the 50 ms PP_DONE wait using a high resolution timer so a fast
+completion still wakes the waiter. The new path is off by default.
+---
+ drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c | 78 +++++++++++++++++++----
+ drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c  |  1 +
+ drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.h  |  1 +
+ drivers/gpu/drm/msm/msm_atomic.c          | 14 ++++
+ drivers/gpu/drm/msm/msm_kms.h             |  7 ++
+ 5 files changed, 90 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c b/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
+index e1014de92..efd5a5fc4 100644
+--- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
++++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
+@@ -6,6 +6,7 @@
+  */
+ 
+ #include <linux/sort.h>
++#include <linux/wait.h>
+ 
+ #include <drm/drm_atomic.h>
+ #include <drm/drm_blend.h>
+@@ -49,7 +50,8 @@ struct mdp5_crtc {
+ 	struct mdp_irq err;
+ 	struct mdp_irq pp_done;
+ 
+-	struct completion pp_completion;
++	wait_queue_head_t pp_wait;
++	bool pp_pending;
+ 
+ 	bool lm_cursor_enabled;
+ 
+@@ -85,7 +87,8 @@ static void request_pending(struct drm_crtc *crtc, uint32_t pending)
+ static void request_pp_done_pending(struct drm_crtc *crtc)
+ {
+ 	struct mdp5_crtc *mdp5_crtc = to_mdp5_crtc(crtc);
+-	reinit_completion(&mdp5_crtc->pp_completion);
++
++	WRITE_ONCE(mdp5_crtc->pp_pending, true);
+ }
+ 
+ static u32 crtc_flush(struct drm_crtc *crtc, u32 flush_mask)
+@@ -1211,15 +1214,71 @@ static void mdp5_crtc_pp_done_irq(struct mdp_irq *irq, uint32_t irqstatus)
+ 	struct mdp5_crtc *mdp5_crtc = container_of(irq, struct mdp5_crtc,
+ 								pp_done);
+ 
+-	complete_all(&mdp5_crtc->pp_completion);
++	WRITE_ONCE(mdp5_crtc->pp_pending, false);
++	wake_up_all(&mdp5_crtc->pp_wait);
++}
++
++static unsigned int mdp5_cmd_defer_us;
++module_param(mdp5_cmd_defer_us, uint, 0600);
++MODULE_PARM_DESC(mdp5_cmd_defer_us,
++		 "Delay before allowing the next command mode flip in us (0 disables)");
++
++static void mdp5_wait_for_transfer(struct mdp5_crtc *mdp5_crtc, int lm,
++				   ktime_t timeout)
++{
++	if (wait_event_hrtimeout(mdp5_crtc->pp_wait, !READ_ONCE(mdp5_crtc->pp_pending),
++				 timeout))
++		dev_warn_ratelimited(mdp5_crtc->base.dev->dev,
++				     "pp done time out, lm=%d\n", lm);
++}
++
++bool mdp5_crtc_finish_flip(struct drm_crtc *crtc, struct drm_atomic_state *state)
++{
++	struct mdp5_crtc_state *cstate = to_mdp5_crtc_state(crtc->state);
++	struct mdp5_crtc *mdp5_crtc = to_mdp5_crtc(crtc);
++	unsigned int defer_us = READ_ONCE(mdp5_cmd_defer_us);
++	struct mdp5_kms *kms = get_kms(crtc);
++	ktime_t deadline;
++	int lm;
++
++	if (!defer_us || defer_us > 12500 || !mdp5_crtc->enabled ||
++	    !cstate->cmd_mode || !cstate->ctl || !cstate->pipeline.mixer ||
++	    crtc->state->async_flip || drm_atomic_crtc_needs_modeset(crtc->state))
++		return false;
++
++	/*
++	 * prepare_commit already wrote the FIFO thresholds. Releasing
++	 * any pipes still requires complete_commit after the transfer.
++	 */
++	if (kms->smp && mdp5_get_existing_global_state(kms)->smp.released)
++		return false;
++
++	/*
++	 * Split the normal 50 ms wait. Letting the next flip through
++	 * immediately samples input a whole transfer early. Defer the
++	 * handoff a little, or finish normally if PP_DONE wins the race.
++	 */
++	deadline = ktime_add_ms(ktime_get(), 50);
++	if (!wait_event_hrtimeout(mdp5_crtc->pp_wait, !READ_ONCE(mdp5_crtc->pp_pending),
++				  ns_to_ktime(defer_us * NSEC_PER_USEC)))
++		return false;
++
++	/*
++	 * The flip event and registers are programmed. The next flip can
++	 * now swap state, but the commit lock keeps it from reprogramming
++	 * the hardware until PP_DONE. The state may change under us after
++	 * hw_done, so save the mixer index and only use the CRTC itself.
++	 */
++	lm = cstate->pipeline.mixer->lm;
++	drm_atomic_helper_commit_hw_done(state);
++	mdp5_wait_for_transfer(mdp5_crtc, lm, ktime_sub(deadline, ktime_get()));
++	return true;
+ }
+ 
+ static void mdp5_crtc_wait_for_pp_done(struct drm_crtc *crtc)
+ {
+-	struct drm_device *dev = crtc->dev;
+ 	struct mdp5_crtc *mdp5_crtc = to_mdp5_crtc(crtc);
+ 	struct mdp5_crtc_state *mdp5_cstate = to_mdp5_crtc_state(crtc->state);
+-	int ret;
+ 
+ 	/*
+ 	 * Commit tail waits before and after modesetting. There is no
+@@ -1229,11 +1288,8 @@ static void mdp5_crtc_wait_for_pp_done(struct drm_crtc *crtc)
+ 	if (!mdp5_crtc->enabled)
+ 		return;
+ 
+-	ret = wait_for_completion_timeout(&mdp5_crtc->pp_completion,
+-						msecs_to_jiffies(50));
+-	if (ret == 0)
+-		dev_warn_ratelimited(dev->dev, "pp done time out, lm=%d\n",
+-				     mdp5_cstate->pipeline.mixer->lm);
++	mdp5_wait_for_transfer(mdp5_crtc, mdp5_cstate->pipeline.mixer ?
++			       mdp5_cstate->pipeline.mixer->lm : -1, ms_to_ktime(50));
+ }
+ 
+ static void mdp5_crtc_wait_for_flush_done(struct drm_crtc *crtc)
+@@ -1347,7 +1403,7 @@ struct drm_crtc *mdp5_crtc_init(struct drm_device *dev,
+ 
+ 	spin_lock_init(&mdp5_crtc->lm_lock);
+ 	spin_lock_init(&mdp5_crtc->cursor.lock);
+-	init_completion(&mdp5_crtc->pp_completion);
++	init_waitqueue_head(&mdp5_crtc->pp_wait);
+ 
+ 	mdp5_crtc->vblank.irq = mdp5_crtc_vblank_irq;
+ 	mdp5_crtc->err.irq = mdp5_crtc_err_irq;
+diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c b/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c
+index 3fcca7a3d..2a9fa9029 100644
+--- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c
++++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c
+@@ -219,6 +219,7 @@ static const struct mdp_kms_funcs kms_funcs = {
+ 		.enable_vblank   = mdp5_enable_vblank,
+ 		.disable_vblank  = mdp5_disable_vblank,
+ 		.flush_commit    = mdp5_flush_commit,
++		.finish_flip     = mdp5_crtc_finish_flip,
+ 		.enable_commit   = mdp5_enable_commit,
+ 		.disable_commit  = mdp5_disable_commit,
+ 		.prepare_commit  = mdp5_prepare_commit,
+diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.h b/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.h
+index 36b6842df..45fd28bcd 100644
+--- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.h
++++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.h
+@@ -284,6 +284,7 @@ struct mdp5_hw_mixer *mdp5_crtc_get_mixer(struct drm_crtc *crtc);
+ struct mdp5_pipeline *mdp5_crtc_get_pipeline(struct drm_crtc *crtc);
+ void mdp5_crtc_set_pipeline(struct drm_crtc *crtc);
+ void mdp5_crtc_wait_for_commit_done(struct drm_crtc *crtc);
++bool mdp5_crtc_finish_flip(struct drm_crtc *crtc, struct drm_atomic_state *state);
+ struct drm_crtc *mdp5_crtc_init(struct drm_device *dev,
+ 				struct drm_plane *plane,
+ 				struct drm_plane *cursor_plane, int id);
+diff --git a/drivers/gpu/drm/msm/msm_atomic.c b/drivers/gpu/drm/msm/msm_atomic.c
+index 87a91148a..0185f722d 100644
+--- a/drivers/gpu/drm/msm/msm_atomic.c
++++ b/drivers/gpu/drm/msm/msm_atomic.c
+@@ -302,6 +302,19 @@ fallback:
+ 	 */
+ 	trace_msm_atomic_flush_commit(crtc_mask);
+ 	kms->funcs->flush_commit(kms, crtc_mask);
++
++	if (kms->funcs->finish_flip && !state->allow_modeset &&
++	    !state->legacy_cursor_update && !state->async_update && is_power_of_2(crtc_mask)) {
++		struct drm_crtc *crtc = drm_crtc_from_index(dev, __ffs(crtc_mask));
++
++		if (crtc->state->active && kms->funcs->finish_flip(crtc, state)) {
++			/* Balance vblank_get without looking at the next state. */
++			drm_crtc_vblank_put(crtc);
++			unlock_crtcs(kms, crtc_mask);
++			kms->funcs->disable_commit(kms);
++			goto cleanup;
++		}
++	}
+ 	unlock_crtcs(kms, crtc_mask);
+ 	/*
+ 	 * Wait for flush to complete:
+@@ -318,6 +331,7 @@ fallback:
+ 	kms->funcs->disable_commit(kms);
+ 
+ 	drm_atomic_helper_commit_hw_done(state);
++cleanup:
+ 	drm_atomic_helper_cleanup_planes(dev, state);
+ 
+ 	trace_msm_atomic_commit_tail_finish(async, crtc_mask);
+diff --git a/drivers/gpu/drm/msm/msm_kms.h b/drivers/gpu/drm/msm/msm_kms.h
+index 43b58d052..5709b05a7 100644
+--- a/drivers/gpu/drm/msm/msm_kms.h
++++ b/drivers/gpu/drm/msm/msm_kms.h
+@@ -79,6 +79,13 @@ struct msm_kms_funcs {
+ 	 */
+ 	void (*flush_commit)(struct msm_kms *kms, unsigned crtc_mask);
+ 
++	/*
++	 * Optional fast path for a single active CRTC without a modeset.
++	 * Under the CRTC commit lock, signal hw_done and wait for scanout.
++	 * Return false to use wait_flush and complete_commit as usual.
++	 */
++	bool (*finish_flip)(struct drm_crtc *crtc, struct drm_atomic_state *state);
++
+ 	/**
+ 	 * Wait for any in-progress flush to complete on the specified
+ 	 * crtcs.  This should not block if there is no in-progress
+-- 
+2.98.0
+

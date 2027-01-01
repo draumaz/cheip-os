@@ -2,7 +2,7 @@ maintainer="Luca Weiss <luca@lucaweiss.eu>"
 _flavor="postmarketos-qcom-msm8974"
 pkgname=linux-$_flavor
 pkgver=6.16.12
-pkgrel=31
+pkgrel=34
 pkgdesc="Mainline Kernel fork for MSM8974 devices (Nexus 5 Cheip OS patches)"
 arch="armv7"
 _carch="arm"
@@ -84,6 +84,8 @@ source="
 	0047-rpmsg-qcom-smd-keep-MSM8974-RPM-IRQ-enabled.patch
 	0048-drm-msm-use-contiguous-DMA-when-VRAM-is-full.patch
 	0049-drm-msm-mdp5-skip-PP-DONE-wait-on-disabled-CRTCs.patch
+	0050-drm-msm-mdp5-overlap-command-mode-page-flips.patch
+	0051-drm-msm-summarize-GEM-for-unprivileged-readers.patch
 "
 builddir="$srcdir/linux-${_tag#v}"
 
@@ -168,4 +170,6 @@ ff3ab3e4a5c3b38522208c989e7a771f870b9d8976a29d4f14b2e39189d54df6b22fbe3dfeafa052
 29a287ae9a2345aea9b0fe01bf3aea42e96580737c2913b97e0e0c357418978f1c21053cf2ad4f3980490c41453e7ec2fb77e3ca0b03c6603173333cc9e093da  0047-rpmsg-qcom-smd-keep-MSM8974-RPM-IRQ-enabled.patch
 1a357ebde2c67b0111e6e32b32b247ca2baa3d5bd3e161e768682723bb7618381d4ac177cff25855e721c5455b509caf315330d0fd99ef5ffcbf8d255f1ceae7  0048-drm-msm-use-contiguous-DMA-when-VRAM-is-full.patch
 4ea2c61cf334666f25e3d28bfa8fb9f36c51af2c9097b69d26ac8d0699d3f8c19474b0e0b2d94ea340accb00d40a701b314a6f06b8231d8679536309efe9b781  0049-drm-msm-mdp5-skip-PP-DONE-wait-on-disabled-CRTCs.patch
+eb6748105862e2287d42c59fd75d191b3a5656ecabc0f7cad3b8c4688bebbdf7b6e00b892dd151d9bdda41e9efd4c4541792e4f071f04a7928fe96bf94c82d5c  0050-drm-msm-mdp5-overlap-command-mode-page-flips.patch
+dd13b068ec39236b0f3dcb726cbb8ef1066370394ddc8e951cfc2dfaa7cbe9fc286648cf77a29476eb24fb213ef1a7e68ee5aa2112f457a7b9af1ebee94acc93  0051-drm-msm-summarize-GEM-for-unprivileged-readers.patch
 "

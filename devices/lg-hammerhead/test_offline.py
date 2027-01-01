@@ -5,10 +5,12 @@ import os
 from pathlib import Path
 import runpy
 import select
+import shutil
 import signal
 import struct
 import subprocess
 import tempfile
+import time
 import unittest
 
 DEVICE = Path(__file__).resolve().parent
@@ -83,11 +85,16 @@ class DeviceScripts(unittest.TestCase):
             body = body.replace(prefix, "." + prefix)
         return body
 
+    def stage(self):
+        # Build a native helper in a copy. No install hooks or OpenRC.
+        src = shutil.copytree(DEVICE / "pkg", self.root / "src")
+        subprocess.run(["sh", "-ec", ". ./APKBUILD; build; package"], cwd=src, check=True,
+                       env=dict(self.env, srcdir=str(src), pkgdir=str(self.root),
+                                TMPDIR=str(self.root), CFLAGS="-O2 -Werror"))
+
     def test_package_and_boot_flags(self):
-        # Stage only package() in the fixture. No install hooks or OpenRC.
-        src = DEVICE / "pkg"
-        subprocess.run(["sh", "-ec", ". ./APKBUILD; package"], cwd=src, check=True,
-                       env=dict(self.env, srcdir=str(src), pkgdir=str(self.root)))
+        self.stage()
+        self.assertTrue(os.access(self.root / "usr/libexec/hammerhead-ui-hint", os.X_OK))
         helpers = self.root / "usr/libexec/cheip"
         self.assertTrue(os.access(helpers / "hammerhead-sleep-test", os.X_OK))
         self.assertFalse((helpers / "cheip-sleep").exists())
@@ -108,6 +115,74 @@ class DeviceScripts(unittest.TestCase):
             for flag in ("msm.vram=192m", "msm.vram_overflow=1", "cpuidle.off=1",
                          "module_blacklist=simpledrm", "lk2nd.pass-ramoops", "pmos_root_uuid=test"):
                 self.assertEqual(flags.count(flag), 1, flags)
+
+    def test_shell_scheduling(self):
+        # Run the hint against a disposable shell and ordinary files.
+        shell = self.script("shell.env").replace("/usr/libexec/", "./usr/libexec/")
+        shell = shell.replace("/dev/dri/", "./dev/dri/") + """
+            test "$SLINT_BACKEND" = linuxkms-skia-opengl
+            test "$CHEIP_RENDERER" = gpu
+        """
+        subprocess.run(["sh", "-ec", shell], cwd=self.root, env=self.env, check=True)
+        self.stage()
+        card = self.file("dev/dri/card0", "frame")
+        touch = self.file("dev/input/by-path/platform-f9924000.i2c-event", "touch")
+        if "uclamp.min" not in Path("/proc/self/sched").read_text():
+            self.skipTest("Host lacks scheduler utilization clamp reporting")
+        # The shell must be back at the default even if the DRM device
+        # disappears while the hint is active. Inspect the original thread.
+        finish = """
+            wait "$!"
+            cat /proc/$$/sched > after-watch
+        """
+        with subprocess.Popen(["sh", "-ec", shell + finish], cwd=self.root,
+                              env=self.env, start_new_session=True) as parent:
+            try:
+                sched = Path(f"/proc/{parent.pid}/sched")
+
+                def expect(value, trigger=None):
+                    until = time.monotonic() + 2
+                    while time.monotonic() < until:
+                        self.assertIsNone(parent.poll())
+                        if trigger:
+                            trigger.read_bytes()
+                        for line in sched.read_text().splitlines():
+                            if line.startswith("uclamp.min") and int(line.split()[-1]) == value:
+                                return
+                        time.sleep(0.01)
+                    self.fail(f"UI utilization clamp did not reach {value}")
+
+                expect(896, touch)
+                expect(0)
+                touch.unlink()
+                expect(896, card)
+                card.unlink()
+                self.assertEqual(parent.wait(timeout=2), 0)
+                self.assertRegex((self.root / "after-watch").read_text(),
+                                 r"(?m)^uclamp\.min\s+:\s+0\s*$")
+            finally:
+                if parent.poll() is None:
+                    os.killpg(parent.pid, signal.SIGTERM)
+
+    def test_display_start(self):
+        self.file("bin/sleep", "#!/bin/sh\nexit 0\n", True)
+        light = self.file("sys/class/backlight/lcd-backlight/bl_power", "4\n")
+        params = "sys/module/msm/parameters/"
+        script = self.script("hammerhead-backlight.start") + "\nwait\n"
+
+        def run():
+            light.write_text("4\n")
+            subprocess.run(["sh", "-ec", script], cwd=self.root, env=self.env, check=True)
+            self.assertEqual(light.read_text(), "0\n")
+
+        run()
+        self.assertFalse((self.root / params).exists())
+        summary = self.file(params + "gem_summary", "N\n")
+        delay = self.file(params + "mdp5_cmd_defer_us", "0\n")
+        for _ in range(2):
+            run()
+            self.assertEqual(summary.read_text(), "Y\n")
+            self.assertEqual(delay.read_text(), "7500\n")
 
     def test_single_jack_event(self):
         self.file("sys/class/input/event4/device/name", "Nexus5 Headphone Jack\n")

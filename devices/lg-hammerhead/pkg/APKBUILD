@@ -1,12 +1,13 @@
 # Device fixes for Cheip OS on the Google Nexus 5 (LG D820/D821, hammerhead)
 pkgname=cheip-device-lg-hammerhead
 pkgver=0.4
-pkgrel=11
+pkgrel=13
 pkgdesc="Cheip OS: Nexus 5 (lg-hammerhead) device fixes"
 url="https://github.com/cheipstudio-cmyk/cheip-os"
-arch="noarch"
+arch="armv7"
 license="GPL-3.0-or-later"
 depends="alsa-utils cheip-shell modemmanager modemmanager-openrc"
+makedepends="linux-headers"
 options="!check"
 install="$pkgname.post-install $pkgname.post-upgrade"
 source="
@@ -18,10 +19,19 @@ source="
 	hammerhead-backlight.start
 	hammerhead-jack-watch
 	hammerhead-sound.start
+	hammerhead-ui-hint.c
 	shell.env
 "
 
+builddir="$srcdir"
+
+build() {
+	${CC:-cc} $CPPFLAGS $CFLAGS -std=c11 -Wall -Wextra \
+		-o hammerhead-ui-hint hammerhead-ui-hint.c $LDFLAGS
+}
+
 package() {
+	install -Dm755 "$builddir"/hammerhead-ui-hint "$pkgdir"/usr/libexec/hammerhead-ui-hint
 	# BCM4339 with 2013-era firmware, same handshake trouble as the S4's BCM4335
 	install -Dm644 "$srcdir"/brcmfmac-hammerhead.conf "$pkgdir"/etc/modprobe.d/brcmfmac-hammerhead.conf
 	install -Dm644 "$srcdir"/50-hammerhead-wifi.conf "$pkgdir"/etc/NetworkManager/conf.d/50-hammerhead-wifi.conf
@@ -46,8 +56,9 @@ f75d69fe3fb7471718d03898d089552b4db9b6029f85c979ee246de5339cacf620f6d3a467094c20
 0b7238c287da18e41573fa698b592a42b9e6d0862189390204542deefef394e1ef5226c06c3b8e4c1274b9d95cbacdfa5f6365a7beafcae448cdf842dcc9c51a  60-hammerhead-sound.conf
 a8cdac18dfe55164877f29e698eb38ef47c205f96bb1cba1fb008db8d117e399b5ce5ec2008bee47f4482720f400cd27b94cfa01f8291bddaf112e3ba7ab8990  brcmfmac-hammerhead.conf
 cc65cea15cdecc7958c68f1e0e2daf2e99119519976d33bde308098621387f3c8fac94ea19db820211d82638f7ad82f8d7cfd03f0f48493c0640da2b178a0f86  cheip-sleep
-7820ef88c8aa0ff032eebd0c509b806c40536b10177dae34c9f357bba16cc76257889cbe358ca1620b6a5f7a14179e839f6ec5f3b5d633acb0373ddc325d91ee  hammerhead-backlight.start
+ffca840e1a621c5a5deb483180a0a5f869dc123fdfc992557f15634ad79246e596ed86ac13b26f680342941a0d071595f3bd82bee2e2004b9c0a3d4126ef333b  hammerhead-backlight.start
 2aca6f454b446453234abbb55d34210e488c573bce20213dc528ab0b50d81d5f42d8d15b53cd5f03a39ec552674aa752ab514aadf51926431ee44a1514cf987a  hammerhead-jack-watch
 dad82226900fff3e55bf618d3da3070d0a0265a6e0585957f4e566aa1b804bbee842ba3dfbe1e9a6696d473a511c2770ceb515b8ff34054b17f64dfe1c4689e4  hammerhead-sound.start
-5ccb07840440844b43a7b735124b4f122d6e7cc6337d5ae1997a5ca9cb1e450e5ce77d18ee44f6c4573055941ec120036057116ffb6812abf80896deab24a6c8  shell.env
+31c3666f86b748b8ac818012405e9476a0a63b51f16123deed14ad62bb1230999ae05f6f715c6eec6f7110e04c08255860dc2b30ff30773eca01ae1000b16235  hammerhead-ui-hint.c
+eb3e41b616680c1926ac2da0ee15f726666f3d4e778a77091b226b6e4c65636b8635ff9409d4f7fc0c61b8fc9ac5d01ee77a65316407ac3ae39b4f73c88ecfe0  shell.env
 "

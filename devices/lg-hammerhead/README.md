@@ -48,9 +48,10 @@ python3 devices/lg-hammerhead/build/split-sparse.py lg-hammerhead.img sparse
 The script only creates files. It reproduced all four D820 test pieces
 byte for byte. Use every part in numerical order from the same build.
 
-The host checks exercise split offsets, rejected inputs, package contents
-and boot flags. They simulate jack events and RTC wakeups in a temporary
-directory.
+The host checks need Linux, a C compiler and Linux headers. They cover
+split offsets, rejected inputs, package contents and boot flags. They
+exercise the scheduling helper on a disposable shell and simulate
+display startup, jack events and RTC wakeups in a temporary directory.
 
 ```sh
 python3 devices/lg-hammerhead/test_offline.py
@@ -60,15 +61,16 @@ python3 devices/lg-hammerhead/test_offline.py
 
 - [`device.json`](device.json): status and what works.
 - [`kernel/`](kernel/): patched `linux-postmarketos-qcom-msm8974` 6.16.12
-  with `hammerhead.config` and 49 numbered patches.
+  with `hammerhead.config` and 51 numbered patches.
   - Krait cpufreq + thermal throttling + L2 SAW voltage regulator
     (`900-1100 mV`) + L2 cache clock scaling, using exact Nexus 5
     `speed0`/`speed1`/`speed2` PVS `0..6` voltage tables from downstream
     `arch/arm/mach-msm/acpuclock-8974.c` (up to `2265.6 MHz` on speed1).
   - Adreno 330 behind `arm-smmu` (with downstream `kgsl_iommu` BFB
     registers), 128 MiB default VRAM carveout (192 MiB on the tested image),
-    optional contiguous DMA buffers, MDP5/A3xx stability fixes and an
-    MSM8974 Venus driver patch.
+    optional contiguous DMA buffers, MDP5/A3xx stability fixes,
+    command-mode [frame pacing](#launcher-frame-pacing), a cheaper
+    graphics memory report and an MSM8974 Venus driver patch.
     The D820 device tree has no Venus codec node.
   - Qualcomm MPM wakeup controller, CPU hotplug power collapse, RPM
     acknowledgments during suspend and `pstore`/`ramoops` crash log support.
@@ -100,13 +102,19 @@ python3 devices/lg-hammerhead/test_offline.py
     option allows extra contiguous allocations after reclaim fails.
     If an earlier install lost `msm.vram=192m`, restore it to the
     `append` line of `/boot/extlinux/extlinux.conf` before rebooting.
-  - `shell.env`: `SLINT_BACKEND=linuxkms-skia-opengl` and
-    `CHEIP_RENDERER=gpu`, as on the Galaxy S4.
+  - `shell.env` selects `linuxkms-skia-opengl` and `CHEIP_RENDERER=gpu`.
+    It launches `hammerhead-ui-hint` as the shell user. The helper watches
+    for reads from the touchscreen and DRM devices via inotify, without
+    reading input data. During activity it raises the UI thread's minimum
+    utilization hint to 896/1024. After 120 ms of quiet it clears the hint
+    and blocks until the next event. Other threads and apps keep their
+    defaults. The CPU governor and thermal limits stay in place.
   - `brcmfmac-hammerhead.conf` and `50-hammerhead-wifi.conf` configure
     the BCM4339. Bluetooth uses UART. Blacklisting `btsdio` prevents
     a second adapter with no suspend callbacks from appearing on SDIO.
-  - `hammerhead-backlight.start`: turns the panel backlight on once
-    after the shell starts.
+  - `hammerhead-backlight.start` enables the optional [display
+    optimizations](#launcher-frame-pacing) when the kernel supports
+    them and turns the backlight on once after the shell starts.
   - `60-hammerhead-sound.conf`, `hammerhead-sound.start`,
     `hammerhead-jack-watch`: ALSA `dmix`/`softvol`/`dsnoop` on card
     `Nexus5`, speaker and handset mic (`AMIC1`/`ADC1` -> `DEC7` ->
@@ -128,16 +136,16 @@ The D820 (16 GB, rev 11, HHZ11d) ran an unofficial Cheip OS 0.6.48
 image from `7faebd8` with kernel `6.16.12 #21-postmarketos-qcom-msm8974`,
 Mesa 26.3.3 and device package 0.4-r0. Testing began on 31 December 2026.
 The device tree, two kernel modules, device scripts and later the kernel
-itself were updated individually over SSH. The final local kernel was
-`6.16.12 #32` (kernel package revision 31). Checksums on the phone
-matched the staged 0.4-r11 device files. A complete image containing
+itself were updated individually over SSH. The latest local kernel was
+`6.16.12 #35` (kernel package revision 34). All 11 device files on
+the phone matched the staged 0.4-r13 build. A complete image containing
 these fixes still needs a separate test. The `tested` field is reserved
 for an [OTA test-channel release](../../docs/OTA.md).
 
 | Area | D820 result |
 | --- | --- |
-| Boot | On `#32`, three consecutive warm reboots through lk2nd reached the GPU shell. SSH returned after 56, 55 and 47 seconds. Wi-Fi, HTTPS, charging and compass reads passed each time. See [boot experiments](#boot-and-graphics) for earlier stalls. |
-| Display and input | DRM reported 1080×1920 at 72 Hz. The owner completed setup and confirmed the home screen, touch and rotation. The shell used Skia OpenGL. |
+| Boot | Three consecutive warm reboots through lk2nd reached the GPU shell on each of `#32` and `#35`. On `#35` SSH returned in 59, 56 and 56 seconds. Wi-Fi, HTTPS, charging, compass reads and the UI helper passed each time. See [boot experiments](#boot-and-graphics) for earlier stalls. |
+| Display and input | The owner completed setup and confirmed the home screen, touch and rotation. DRM listed 1080×1920 at 72 Hz. Measured [launcher frame pacing](#launcher-frame-pacing) was close to 59 Hz with Skia OpenGL. |
 | Networking | USB networking, SSH, Wi-Fi association and HTTPS downloads worked. With the duplicate SDIO adapter disabled, the UART Bluetooth controller reported 54 discovery events in eight seconds. Pairing and Bluetooth audio are untested. |
 | Sound and vibration | The owner heard the speaker and earpiece tones and felt the PWM vibrator. ALSA selected the earpiece manually. Both microphones captured a 960 Hz test tone. Speech quality, calls and wired headphones remain untested. |
 | Android | Cheip's helper installed the ARM LineageOS 20 images. The first boot took about 54 seconds. SurfaceFlinger reported freedreno FD330 and OpenGL ES 3.0. Aurora Store launched and responded. See [Waydroid](#waydroid). |
@@ -149,6 +157,56 @@ On the D821, earlier tests with Cheip OS 0.6.34 and the stock pmaports
 kernel confirmed display, touch, GPU, Wi-Fi, Bluetooth, battery and charging,
 USB networking, power and volume keys, and sensors. The photographs above
 are from that build.
+
+### Launcher frame pacing
+
+On the D820 the panel accepted a new frame about every 16.96 ms
+(roughly 59 Hz). The 72 Hz DRM mode describes the DSI timing. During
+motion, use the actual transfer completions to check pacing. At rest
+the launcher draws very few frames. The Skia overlay keeps the last
+120-frame average and skips gaps of 250 ms or more.
+
+On `#32`, the overlay reproduced the reported 47 FPS and 10 ms of
+CPU time. Replaying two 4.2-second drags on `#35` raised the rate
+of completed transfers from 50.73 to 58.94 FPS. With 310 ms pauses
+between swipes the overlay rose from 47 to 56 FPS. It includes short
+gaps between animations.
+
+For a controlled comparison on `#35`, Aurora remained open in a
+frozen Waydroid session. Both runs used the same simulated touches
+at 120 Hz and the native 1080×1920 resolution. In the control run
+the helper was paused, the UI utilization clamp reset and both new
+kernel options disabled. A late interval means more than 25 ms
+between MDP5 `PP_DONE` interrupts. The drag test counts only time
+with a finger down. The swipes include the animation after release.
+
+| Warm launcher test | Control | Tuned |
+| --- | --- | --- |
+| Two 4.2 s continuous drags | 55.63 FPS, 27 late out of 460 | 59.00 FPS, 0 late out of 492 |
+| 16 alternating page swipes | 55.63 FPS, 33 late out of 563 | 58.95 FPS, 0 late out of 596 |
+
+Two longer runs of 144 and 256 swipes averaged 58.93 FPS together.
+The 99th percentile was 17.00 ms. Two of 15,075 intervals took
+33.9 ms, both just after release. The median sampled Skia CPU times
+were 7.2 and 7.0 ms. The hottest sampled core reached 75 °C. The
+first two swipes after boot can still hitch. On the third boot four
+intervals in the first 1.2 seconds took 34–51 ms.
+
+Patch 0050 lets the next page flip prepare while the panel receives
+pixels. Hardware programming and buffer cleanup still wait for the
+current transfer to finish. The 7,500 µs delay before handoff limits
+how early the shell samples input. In the 16-swipe comparison, the
+estimated median time from a touch read to transfer completion
+rose from 33.5 to 42.8 ms. The 95th percentile fell from 50.4 to
+42.9 ms. These timings exclude the touch sensor and pixel response.
+
+Patch 0051 reduces the cost of the shell's five-second graphics
+memory check. With Waydroid loaded, reading the same five totals took
+0.50 ms instead of 10.52 ms. Root retains the full debugfs report.
+Both kernel options default to off. To disable them until reboot set
+`mdp5_cmd_defer_us` to `0` and `gem_summary` to `N` under
+`/sys/module/msm/parameters/` as root. The UI scheduling helper runs
+independently and clears its hint on `SIGTERM`.
 
 ### Suspend
 
@@ -184,6 +242,9 @@ timed out, Wi-Fi failed and the compass stopped responding until reboot.
 - After the three warm reboots on `#32`, the 30-second USB test again
   returned in 31 seconds. The alarm cleared, Wi-Fi and the compass
   worked and a simulated power key restored brightness from 0 to 200.
+- With the display changes on `#35`, a 12-second USB test returned
+  in 13 seconds. Wi-Fi reconnected, both UI watches survived and 12
+  simulated swipes completed without a late frame after wake.
   Power-key wake from within s2idle remains untested.
 
 For a manual test, run `/usr/libexec/cheip/hammerhead-sleep-test 30` as

@@ -1,4 +1,16 @@
 #!/bin/sh
+# Enable the display optimizations after boot. Older kernels lack these
+# parameters. The shell reads GEM totals every five seconds.
+msm=/sys/module/msm/parameters
+if [ -w "$msm/gem_summary" ]; then
+	echo Y > "$msm/gem_summary"
+fi
+# Allow the next frame to be prepared partway through the current
+# panel transfer. Waiting 7.5 ms first limits the extra input latency.
+if [ -w "$msm/mdp5_cmd_defer_us" ]; then
+	echo 7500 > "$msm/mdp5_cmd_defer_us"
+fi
+
 # The shell's screen-on path is Lumia-specific: make sure the panel
 # backlight is on once the shell is up (same workaround as samsung-jflte).
 (sleep 25; echo 0 > /sys/class/backlight/lcd-backlight/bl_power) &
