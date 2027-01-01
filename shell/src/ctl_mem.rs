@@ -193,9 +193,6 @@ pub fn refresh(ui: &AppWindow, st: &State) {
     let s = ui.global::<Sys>();
     s.set_mem_used(used.0);
     s.set_mem_total(used.1);
-    if BUSY.swap(true, Ordering::SeqCst) {
-        return;
-    }
     #[cfg(feature = "native")]
     let pids = crate::ctl_wl::app_pids();
     #[cfg(not(feature = "native"))]
@@ -208,6 +205,11 @@ pub fn refresh(ui: &AppWindow, st: &State) {
             (r.android || pg.is_some()).then(|| (r.id.clone(), r.android, pg))
         })
         .collect();
+    // Built-in cards have no separate process to measure. The RAM bar above
+    // is already up to date, so avoid a /proc walk during the opening frame.
+    if apps.is_empty() || BUSY.swap(true, Ordering::SeqCst) {
+        return;
+    }
     std::thread::spawn(move || {
         let out = measure(apps);
         BUSY.store(false, Ordering::SeqCst);

@@ -270,21 +270,35 @@ export component AppWindow inherits Window {
     width: root.width; height: root.height;
     visible: !boot.covering;
     cache-rendering-hint: boot.visible && !boot.warming && !Theme.lite;
+    // Recents has its own wallpaper. Once the fade has finished, the
+    // launcher, its widgets and its dim layer are entirely covered.
+    property <bool> covered-by-switcher: !boot.warming && switcher.visible && (switcher.opaque-wallpaper || switcher.reveal >= 1)
+        && (Style.amoled || Style.wp-image.width > 0);
     // Stop drawing the page and its backdrop under a full-screen window.
     property <bool> show-home: root.awake && (root.unlocked || lock.y < 0px || boot.warming)
-        && !root.under-controls && !(DetoxG.active && !Shell.app-open)
+        && !root.under-controls && !self.covered-by-switcher && !(DetoxG.active && !Shell.app-open)
         && !(Shell.app-open && !root.dragging && (Theme.lite || (host.t > 0.999 && host.dp < 0.001)));
-    home := HomeScreen {
-        width: root.width; height: root.height; inset: root.bottom-h; inset-r: root.side-w;
-        shown: Shell.screen == ScreenId.home && !Shell.app-open;
-        app-closing: host.t > 0.02;
-        carrying-icon: host.from-icon && host.t > 0.002;
+    // Cache the first frame of the fade too, before the cards are visible.
+    property <bool> recents-transition: root.scaled-transitions && !boot.warming
+        && (Shell.screen == ScreenId.switcher || switcher.visible);
+    // Keep visibility outside the cached subtree so a changing fade
+    // does not invalidate a still launcher on every frame.
+    Rectangle {
+        width: root.width; height: root.height;
         visible: rotwrap.show-home && backdrop.opacity < 1;
-        cache-rendering-hint: root.controls-moving && !host.moving;
-        // No scaling of the home while an app opens or closes: a scale that
-        // changes every frame makes Skia rasterize every label and icon again
-        // at a new size, on the CPU (open and close at about 5 fps, 0.4.93).
-        // The dim layer below carries the depth
+        home := HomeScreen {
+            width: root.width; height: root.height; inset: root.bottom-h; inset-r: root.side-w;
+            shown: Shell.screen == ScreenId.home && !Shell.app-open;
+            // A second icon bounce during the Recents fade would invalidate
+            // the launcher layer every frame.
+            app-closing: host.t > 0.02 || rotwrap.recents-transition;
+            carrying-icon: host.from-icon && host.t > 0.002;
+            cache-rendering-hint: (root.controls-moving && !host.moving) || rotwrap.recents-transition;
+            // No scaling of the home while an app opens or closes: a scale that
+            // changes every frame makes Skia rasterize every label and icon again
+            // at a new size, on the CPU (open and close at about 5 fps, 0.4.93).
+            // The dim layer below carries the depth
+        }
     }
     // Detox on: the quiet home takes the home's place (apps still open over it)
     if DetoxG.active: DetoxHome {
@@ -307,7 +321,8 @@ export component AppWindow inherits Window {
     // blend it back, every frame of every app animation
     Rectangle {
         width: root.width; height: root.height;
-        property <float> a: Shell.screen == ScreenId.switcher ? 0.85
+        // On the scaled path the switcher's wallpaper fades its own dim in.
+        property <float> a: Shell.screen == ScreenId.switcher ? (root.scaled-transitions ? 0 : 0.85)
             : Shell.app-open ? 0.58 * (1 - root.drag-p) : 0;
         animate a { duration: root.dragging ? 0ms : Theme.slow; easing: Theme.ease; }
         background: Theme.surface.with-alpha(self.a);
@@ -319,16 +334,22 @@ export component AppWindow inherits Window {
         // full screen: the dim layer also goes under the navigation bar
         width: root.width; height: root.height;
         bottom-pad: root.bottom-h;
+        shared-status: root.scaled-transitions && !DetoxG.active;
         // The shrinking window covers the first card until the same frame
         // that hides it. A timer can leave a gap after a fast return.
         arriving: !Shell.app-open && host.from-card && host.visible;
-        // Fade each part in its own bounds. Fading the whole screen needs
-        // another full-size render target while the app is also moving.
+        // The full app already covers the change of wallpaper. Its
+        // moving window uncovers the cards, without an extra launcher,
+        // blurred wallpaper and dim pass behind the switcher.
+        opaque-wallpaper: root.scaled-transitions && host.from-card && host.visible;
+        from-drag: self.opaque-wallpaper && host.dp > 0.001;
         y: 0;
-        reveal: Shell.screen == ScreenId.switcher ? 1 : 0;
-        animate reveal { duration: 280ms; easing: Theme.ease; }
-        // Hidden: skip the whole subtree (otherwise every item is still
-        // walked and bounds-tested each frame)
+        // Draw the switcher once under the opaque boot splash, alongside
+        // Home and Quick Settings, to warm the text and icon caches.
+        property <float> fade: Shell.screen == ScreenId.switcher ? 1 : 0;
+        animate fade { duration: 280ms; easing: Theme.ease; }
+        warming: boot.warming;
+        reveal: self.warming ? 0.5 : self.fade;
         visible: root.awake && self.reveal > 0.01 && !root.under-controls;
     }
 
@@ -444,7 +465,7 @@ export component AppWindow inherits Window {
             border-radius: host.border-radius / self.zoom;
             clip: host.scaled-shot;
             if host.from-card: CardPreview {
-                width: parent.width;
+                width: host.scaled-shot ? root.width / 2 : parent.width;
                 source: Shell.app-shot;
                 crop: 1 - host.t;
             }
@@ -574,7 +595,9 @@ export component AppWindow inherits Window {
     // (not over Detox: its home draws its own, and none at night)
     // (the quick settings carry the same bar in the same place while they are
     // down: seen as one bar that stays put while the panel grows under it)
-    property <color> bar-fg: !Shell.app-open ? Style.wp-ink
+    // Keep the same bar mounted during the scaled Recents transition.
+    property <bool> recents-bar: switcher.shared-status && Shell.screen == ScreenId.switcher;
+    property <color> bar-fg: self.recents-bar ? #ffffff : !Shell.app-open ? Style.wp-ink
         // Maps draws the map edge to edge in its own colours (light or dark,
         // apart from the theme): the icons follow the map, and the theme
         // whenever a surface of the theme covers it (the search page, the
@@ -582,12 +605,14 @@ export component AppWindow inherits Window {
         : Shell.app-id == "maps" && !root.dragging && host.t > 0.999 && !(Maps.searching || Maps.gps-ask || AppOpts.open)
             ? (Maps.dark ? #f1f1f3 : #22252a)
             : Theme.on-surface;
-    animate bar-fg { duration: 220ms; easing: Theme.ease; }
-    if root.awake && Shell.screen == ScreenId.home && !controls-slide.visible && !root.web-full && !(DetoxG.active && !Shell.app-open): StatusBar {
+    animate bar-fg { duration: self.recents-bar ? 0ms : 220ms; easing: Theme.ease; }
+    if root.awake && (Shell.screen == ScreenId.home || rotwrap.recents-bar)
+            && !controls-slide.visible && !root.web-full && !(DetoxG.active && !Shell.app-open): StatusBar {
         visible: !root.capturing-app;
         // (beside the three buttons of a turned phone: the battery was under them)
         system: true; y: 0; x: 0; width: root.width - (Shell.app-open ? root.side-w : 0px);
         fg: rotwrap.bar-fg;
+        cache-rendering-hint: rotwrap.recents-bar;
     }
 
     // Bordo alto: i Controlli scendono seguendo il dito

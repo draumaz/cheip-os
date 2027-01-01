@@ -2561,6 +2561,9 @@ component RecentCard inherits Rectangle {
 
 component SwitcherFooter inherits Rectangle {
     in property <bool> has-cards;
+    // The initial reading fades in with the cards. Animate later changes
+    // (including memory freed by a swipe) once the footer is on screen.
+    in property <duration> bar-duration;
     callback clear-all();
     // the memory bar: system, Android and swap over RAM plus swap, as the
     // user wants it (a thin line marks where the RAM ends); it shrinks as soon
@@ -2589,18 +2592,18 @@ component SwitcherFooter inherits Rectangle {
             y: 22px; height: 10px; border-radius: 5px; background: #ffffff2a; clip: true;
             s1 := Rectangle {
                 x: 0; height: parent.height; width: parent.width * ram.sysmb / ram.all; background: ram.tone;
-                animate width { duration: 700ms; easing: cubic-bezier(0.2, 0.9, 0.1, 1); }
+                animate width { duration: root.bar-duration; easing: cubic-bezier(0.2, 0.9, 0.1, 1); }
             }
             s2 := Rectangle {
                 x: s1.width; height: parent.height; width: parent.width * ram.andr / ram.all; background: ram.tone.mix(#9df0b4, 0.45);
-                animate x, width { duration: 700ms; easing: cubic-bezier(0.2, 0.9, 0.1, 1); }
+                animate x, width { duration: root.bar-duration; easing: cubic-bezier(0.2, 0.9, 0.1, 1); }
             }
             // the swap in its own colour, never thinner than a sliver when used
             Rectangle {
                 x: s1.width + s2.width; height: parent.height;
                 width: Sys.swap-used > 0 ? max(3px, parent.width * Sys.swap-used / ram.all) : 0;
                 background: Theme.tertiary;
-                animate x, width { duration: 700ms; easing: cubic-bezier(0.2, 0.9, 0.1, 1); }
+                animate x, width { duration: root.bar-duration; easing: cubic-bezier(0.2, 0.9, 0.1, 1); }
             }
             Rectangle { x: parent.width * Sys.mem-total / ram.all - 1px; width: 2px; background: #00000080; }
         }
@@ -2665,14 +2668,28 @@ export component SwitcherScreen inherits Rectangle {
     property <length> last-y;
     property <duration> last-t;
     in property <bool> arriving;
+    in property <bool> shared-status;
+    in property <bool> warming;
+    in property <bool> opaque-wallpaper;
+    in property <bool> from-drag;
     in property <float> reveal: 1;
     // memory: measured when the switcher opens and every 2 s while it is open
     Timer { interval: 2s; running: root.open; triggered => { Shell.refresh-mem(); } }
     changed open => {
-        if (root.open) { Shell.refresh-mem(); }
-        if (root.open) { root.pos = 0; root.gone-i = -1; root.clearing = false; root.swipe = 0px; }
+        if (root.open) {
+            Shell.refresh-mem();
+            // Assigning even the current position starts a 520 ms animation.
+            // Keep the resting cards still while the window moves over them.
+            if (root.pos != 0) { root.pos = 0; }
+            root.gone-i = -1;
+            root.clearing = false;
+            if (root.swipe != 0px) { root.swipe = 0px; }
+        }
     }
-    changed n => { root.pos = max(0, min(root.n - 1, round(root.pos))); }
+    changed n => {
+        let index = max(0, min(root.n - 1, round(root.pos)));
+        if (root.pos != index) { root.pos = index; }
+    }
     // older apps above, newer below, the one in the middle in front
     // landscape: a row, older apps to the left
     pure function card-y-of(i: int) -> length {
@@ -2696,8 +2713,18 @@ export component SwitcherScreen inherits Rectangle {
         return c - 1 >= 0 ? c - 1 : -1;
     }
 
-    Wallpaper { dim: 0.74; reveal: root.reveal; }
+    Wallpaper { dim: 0.74; reveal: root.opaque-wallpaper ? 1 : root.reveal; }
+    // A paused swipe has already exposed the blur around the app.
+    // Fade that texture away while the cards settle over it.
+    Image {
+        visible: root.from-drag && root.reveal < 1 && !Style.amoled && !DetoxG.active;
+        width: root.width; height: root.height;
+        source: Style.wp-blur;
+        image-fit: fill;
+        opacity: 1 - root.reveal;
+    }
     Rectangle {
+        visible: !root.shared-status;
         height: switcher-status.height; y: 0; clip: true;
         switcher-status := StatusBar { system: true; y: 0; width: parent.width; fg: #ffffff; opacity: root.reveal; }
     }
@@ -2833,7 +2860,8 @@ export component SwitcherScreen inherits Rectangle {
         clip: true;
         SwitcherFooter {
             opacity: root.reveal;
-            has-cards: root.n > 0;
+            has-cards: root.n > 0 || root.warming;
+            bar-duration: root.reveal < 1 ? 0ms : 700ms;
             clear-all => { root.clearing = true; }
         }
     }
