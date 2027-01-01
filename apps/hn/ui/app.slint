@@ -1,0 +1,1845 @@
+// Hacker News client for Cheip OS.
+// Pure Material 3 tonal surfaces (no blurred drop shadows) for fluid 60fps
+// rendering on mobile GPUs, responsive split-view on wide screens.
+import { Theme } from "../../../shell/ui/theme.slint";
+import { Icons } from "../../../shell/ui/icons.slint";
+import { CheipLoader } from "../../../shell/ui/components.slint";
+
+export struct HnLink {
+    label: string,
+    url: string,
+    hn-id: int,
+}
+
+export struct HnStory {
+    id: int,
+    story-id: int,
+    title: string,
+    domain: string,
+    url: string,
+    author: string,
+    points: int,
+    comments: int,
+    unseen: int,
+    time: string,
+    flair: string,
+    saved: bool,
+    read: bool,
+    is-comment: bool,
+    snippet: string,
+    has-url: bool,
+}
+
+export struct HnComment {
+    id: int,
+    depth: int,
+    author: string,
+    time: string,
+    text: string,
+    code: string,
+    links: [HnLink],
+    is-op: bool,
+    collapsed: bool,
+    hidden: int,
+    root-idx: int,
+    is-root: bool,
+}
+
+export struct HnReaderBlock {
+    // 0 = heading, 1 = paragraph, 2 = quote, 3 = code, 4 = list item
+    kind: int,
+    text: string,
+}
+
+export struct HnUserItem {
+    id: int,
+    story-id: int,
+    title: string,
+    snippet: string,
+    time: string,
+    points: int,
+    is-comment: bool,
+}
+
+export global HnG {
+    // Feed state
+    in-out property <int> feed: 0;
+    in property <[HnStory]> stories;
+    in property <int> saved-count;
+    in property <bool> feed-loading;
+    in property <bool> loading-more;
+    in property <bool> has-more;
+    in property <string> feed-error;
+    in property <int> feed-scroll-gen;
+
+    // Detail pane (thread + reader)
+    in-out property <bool> detail-open;
+    in-out property <int> detail-tab: 0; // 0 = comments, 1 = reader
+    in property <int> detail-scroll-gen;
+    in property <HnStory> active-story;
+    in property <string> story-text;
+    in property <string> story-code;
+    in property <[HnLink]> story-links;
+
+    // Comments state
+    in property <[HnComment]> comments;
+    in property <int> root-count;
+    in property <int> comment-sort; // 0 = top, 1 = newest, 2 = replies
+    in property <bool> thread-loading;
+    in property <string> thread-error;
+    in-out property <bool> in-thread-search;
+    in-out property <string> thread-filter;
+    in property <int> jump-gen;
+    in property <int> jump-row;
+
+    // Reader state
+    in property <string> reader-title;
+    in property <string> reader-domain;
+    in property <string> reader-byline;
+    in property <int> reader-mins;
+    in property <[HnReaderBlock]> reader-blocks;
+    in property <bool> reader-loading;
+    in property <string> reader-error;
+
+    // Search overlay
+    in-out property <bool> search-open;
+    in-out property <string> search-query;
+    in-out property <int> search-sort; // 0 = relevance, 1 = recent
+    in-out property <int> search-filter; // 0 = all, 1 = story, 2 = ask, 3 = show, 4 = comment
+    in property <[HnStory]> search-results;
+    in property <[string]> recent-searches;
+    in property <bool> search-loading;
+    in property <string> search-error;
+
+    // User profile sheet
+    in-out property <bool> user-open;
+    in property <string> user-name;
+    in property <int> user-karma;
+    in property <string> user-created;
+    in property <string> user-about;
+    in property <[HnUserItem]> user-items;
+    in property <bool> user-loading;
+    in property <string> user-error;
+
+    // Comment action sheet
+    in-out property <bool> action-open;
+    in property <string> action-author;
+
+    // Preferences & feedback
+    in-out property <int> text-size: 14;
+    in-out property <bool> dim-read: true;
+    in-out property <string> toast;
+
+    // Callbacks
+    callback opened();
+    callback select-feed(int);
+    callback refresh-feed();
+    callback load-more();
+    callback open-story(int, int); // (id, force_mode: -1 pref, 0 comments, 1 reader, 2 browser)
+    callback close-detail();
+    callback set-detail-tab(int);
+    callback refresh-thread();
+    callback toggle-save(int);
+    callback toggle-comment(int);
+    callback comment-menu(int);
+    callback comment-action(int); // 0 collapse root, 1 copy, 2 share, 3 user
+    callback set-comment-sort(int);
+    callback set-thread-filter(string);
+    callback collapse-all();
+    callback jump-root(int); // +1 next, -1 prev
+    callback open-url(string);
+    callback share-story(int); // 0 hn thread, 1 article url
+    callback bump-text(int);
+    callback open-search();
+    callback run-search(string);
+    callback set-search-sort(int);
+    callback set-search-filter(int);
+    callback open-user(string);
+    callback open-settings();
+}
+
+global DepthColors {
+    pure public function of(d: int) -> color {
+        return mod(d, 5) == 0 ? Theme.primary.with-alpha(0.75)
+             : mod(d, 5) == 1 ? Theme.tertiary.with-alpha(0.8)
+             : mod(d, 5) == 2 ? (Theme.dark ? #7fd4a8 : #2b8a5a)
+             : mod(d, 5) == 3 ? (Theme.dark ? #f4c16c : #b57300)
+             : Theme.secondary.with-alpha(0.8);
+    }
+}
+
+component Ic inherits Path {
+    in property <string> d;
+    in property <color> tint: Theme.on-surface;
+    in property <length> size: 22px;
+    width: self.size;
+    height: self.size;
+    commands: self.d;
+    viewbox-x: 0;
+    viewbox-y: -960;
+    viewbox-width: 960;
+    viewbox-height: 960;
+    fill: self.tint;
+    cache-rendering-hint: true;
+}
+
+component IconBtn inherits Rectangle {
+    in property <string> icon;
+    in property <color> tint: Theme.on-surface;
+    in property <bool> active;
+    callback clicked();
+    width: 40px;
+    height: 40px;
+    border-radius: 20px;
+    background: root.active ? Theme.secondary-container : ta.pressed ? Theme.container-highest : transparent;
+    animate background { duration: Theme.fast; }
+    Ic { d: root.icon; size: 21px; tint: root.active ? Theme.on-secondary-container : root.tint; }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+component PillChip inherits Rectangle {
+    in property <string> label;
+    in property <int> badge;
+    in property <bool> selected;
+    in property <bool> solid;
+    in property <length> pad-x: 14px;
+    in property <length> chip-h: 34px;
+    callback clicked();
+    height: root.chip-h;
+    width: lay.preferred-width + root.pad-x * 2;
+    border-radius: root.chip-h / 2;
+    background: root.solid ? (ta.pressed ? Theme.primary.darker(0.1) : Theme.primary)
+              : root.selected ? Theme.primary-container
+              : ta.pressed ? Theme.container-highest : Theme.container-high;
+    animate background { duration: Theme.fast; }
+    lay := HorizontalLayout {
+        spacing: 5px;
+        alignment: center;
+        Text {
+            text: root.label;
+            vertical-alignment: center;
+            color: root.solid ? Theme.on-primary
+                 : root.selected ? Theme.on-primary-container
+                 : Theme.on-surface-variant;
+            font-family: Theme.body;
+            font-size: 13px;
+            font-weight: root.selected || root.solid ? 600 : 500;
+        }
+        if root.badge > 0: Rectangle {
+            width: max(18px, bt.preferred-width + 8px);
+            height: 18px;
+            border-radius: 9px;
+            y: (parent.height - self.height) / 2;
+            background: root.selected ? Theme.primary : Theme.secondary-container;
+            bt := Text {
+                text: root.badge;
+                color: root.selected ? Theme.on-primary : Theme.on-secondary-container;
+                font-family: Theme.body;
+                font-size: 10px;
+                font-weight: 700;
+            }
+        }
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+// Thin animated accent bar when refreshing in the background.
+component LoadingBar inherits Rectangle {
+    in property <bool> active;
+    height: root.active ? 3px : 0px;
+    clip: true;
+    background: root.active ? Theme.primary-container.with-alpha(0.35) : transparent;
+    property <float> phase: root.active ? mod(animation-tick() / 1100ms, 1.0) : 0;
+    if root.active: Rectangle {
+        width: parent.width * 0.38;
+        height: 3px;
+        border-radius: 1.5px;
+        x: (parent.width + self.width) * root.phase - self.width;
+        background: Theme.primary;
+    }
+}
+
+component StoryCard inherits Rectangle {
+    in property <HnStory> story;
+    in property <bool> selected;
+    in property <bool> dim-read: true;
+    callback open-main();
+    callback open-comments();
+    callback toggle-save();
+
+    property <bool> dimmed: root.story.read && root.dim-read && !root.selected;
+    height: max(76px, row.preferred-height + 24px);
+    border-radius: 20px;
+    background: root.selected ? Theme.secondary-container.with-alpha(0.55)
+              : card-ta.pressed ? Theme.container-highest
+              : Theme.container-high;
+    border-width: root.selected ? 1.5px : 0px;
+    border-color: Theme.primary.with-alpha(0.6);
+    animate background { duration: Theme.fast; }
+
+    card-ta := TouchArea {
+        clicked => { root.open-main(); }
+    }
+
+    row := HorizontalLayout {
+        x: 14px;
+        y: 12px;
+        width: parent.width - 28px;
+        spacing: 10px;
+
+        // Main story text column
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 5px;
+            alignment: start;
+
+            // Flair / domain line
+            if root.story.flair != "" || root.story.domain != "" || root.story.saved: HorizontalLayout {
+                height: 20px;
+                spacing: 6px;
+                alignment: start;
+                if root.story.flair != "": Rectangle {
+                    height: 19px;
+                    width: ft.preferred-width + 12px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 9.5px;
+                    background: root.story.flair == "Job" ? Theme.tertiary-container : Theme.primary-container;
+                    ft := Text {
+                        text: root.story.flair;
+                        color: root.story.flair == "Job" ? Theme.on-tertiary-container : Theme.on-primary-container;
+                        font-family: Theme.body;
+                        font-size: 10px;
+                        font-weight: 700;
+                    }
+                }
+                if root.story.domain != "": Text {
+                    text: root.story.domain;
+                    color: Theme.primary;
+                    font-family: Theme.body;
+                    font-size: 11px;
+                    font-weight: 600;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                if root.story.saved: Ic {
+                    d: Icons.star-f;
+                    size: 13px;
+                    tint: Theme.tertiary;
+                    y: (parent.height - self.height) / 2;
+                }
+            }
+
+            // Story title
+            Text {
+                text: root.story.title;
+                wrap: word-wrap;
+                color: root.dimmed ? Theme.on-surface-variant : Theme.on-surface;
+                font-family: Theme.body;
+                font-size: 15px;
+                font-weight: root.dimmed ? 500 : 600;
+            }
+
+            // Optional comment snippet (for search hits)
+            if root.story.is-comment && root.story.snippet != "": Text {
+                text: root.story.snippet;
+                wrap: word-wrap;
+                color: Theme.on-surface-variant;
+                font-family: Theme.body;
+                font-size: 12px;
+            }
+
+            // Meta line: points, author, time
+            HorizontalLayout {
+                height: 18px;
+                spacing: 8px;
+                alignment: start;
+                if !root.story.is-comment && root.story.flair != "Job": HorizontalLayout {
+                    spacing: 2px;
+                    alignment: start;
+                    Ic { d: Icons.expand-less; size: 15px; tint: Theme.primary; y: (parent.height - self.height) / 2; }
+                    Text {
+                        text: root.story.points;
+                        color: Theme.on-surface-variant;
+                        font-family: Theme.body;
+                        font-size: 12px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                }
+                if root.story.author != "": Text {
+                    text: root.story.author;
+                    color: Theme.on-surface-variant;
+                    font-family: Theme.body;
+                    font-size: 12px;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                if root.story.time != "": Text {
+                    text: root.story.time;
+                    color: Theme.outline;
+                    font-family: Theme.body;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // Thumb-friendly right-side comments pill
+        if !root.story.is-comment && root.story.flair != "Job": Rectangle {
+            width: 48px;
+            horizontal-stretch: 0;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 48px;
+                height: root.story.unseen > 0 ? 54px : 44px;
+                border-radius: 16px;
+                background: cta.pressed ? Theme.primary-container : Theme.container-highest.with-alpha(0.75);
+                animate background { duration: Theme.fast; }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    Ic {
+                        x: (parent.width - self.width) / 2;
+                        d: Icons.message;
+                        size: 16px;
+                        tint: root.story.unseen > 0 ? Theme.primary : Theme.on-surface-variant;
+                    }
+                    Text {
+                        text: root.story.comments;
+                        horizontal-alignment: center;
+                        color: root.story.unseen > 0 ? Theme.on-surface : Theme.on-surface-variant;
+                        font-family: Theme.body;
+                        font-size: 11px;
+                        font-weight: 700;
+                    }
+                    if root.story.unseen > 0: Text {
+                        text: "+" + root.story.unseen;
+                        horizontal-alignment: center;
+                        color: Theme.primary;
+                        font-family: Theme.body;
+                        font-size: 10px;
+                        font-weight: 700;
+                    }
+                }
+                cta := TouchArea {
+                    clicked => { root.open-comments(); }
+                }
+            }
+        }
+    }
+}
+
+component LinkChip inherits Rectangle {
+    in property <HnLink> link;
+    callback clicked();
+    height: 28px;
+    width: min(260px, lay.preferred-width + 20px);
+    border-radius: 14px;
+    background: ta.pressed ? Theme.primary-container : Theme.secondary-container;
+    animate background { duration: Theme.fast; }
+    lay := HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 5px;
+        alignment: start;
+        Ic {
+            d: root.link.hn-id > 0 ? Icons.message : Icons.link;
+            size: 14px;
+            tint: Theme.on-secondary-container;
+            y: 7px;
+        }
+        Text {
+            text: root.link.label;
+            vertical-alignment: center;
+            overflow: elide;
+            color: Theme.on-secondary-container;
+            font-family: Theme.body;
+            font-size: 12px;
+            font-weight: 600;
+        }
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+component CommentRow inherits Rectangle {
+    in property <HnComment> c;
+    in property <int> text-size: 14;
+    callback toggle();
+    callback menu();
+    callback open-user();
+    callback open-link(string);
+
+    property <int> clamped-depth: min(root.c.depth, 5);
+    property <length> indent: root.clamped-depth * 11px;
+    height: col.preferred-height + (root.c.is-root ? 18px : 12px);
+    background: ta.pressed ? Theme.state-pressed : transparent;
+
+    // Subtle divider before every new top-level comment thread.
+    if root.c.is-root: Rectangle {
+        x: 16px;
+        y: 0;
+        width: parent.width - 32px;
+        height: 1px;
+        background: Theme.outline-variant.with-alpha(0.55);
+    }
+
+    // Color-coded vertical depth guide lines
+    for lvl in root.clamped-depth: Rectangle {
+        x: 14px + lvl * 11px;
+        y: root.c.is-root ? 8px : 0px;
+        width: 2px;
+        height: parent.height - (root.c.is-root ? 8px : 0px);
+        border-radius: 1px;
+        background: DepthColors.of(lvl);
+    }
+
+    // Tap anywhere on the comment card to collapse / expand its subtree.
+    ta := TouchArea {
+        clicked => { root.toggle(); }
+    }
+
+    col := VerticalLayout {
+        x: 16px + root.indent;
+        y: root.c.is-root ? 10px : 6px;
+        width: parent.width - 32px - root.indent;
+        spacing: 5px;
+
+        // Author + OP badge + time + collapsed count + overflow menu
+        HorizontalLayout {
+            height: 26px;
+            spacing: 6px;
+            alignment: start;
+
+            if root.c.collapsed: Text {
+                text: "▸";
+                color: Theme.primary;
+                font-family: Theme.body;
+                font-size: 13px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                width: author-t.preferred-width + 4px;
+                height: 26px;
+                author-t := Text {
+                    text: root.c.author;
+                    color: root.c.is-op ? Theme.primary : Theme.on-surface;
+                    font-family: Theme.body;
+                    font-size: 13px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                TouchArea {
+                    clicked => { root.open-user(); }
+                }
+            }
+
+            if root.c.is-op: Rectangle {
+                height: 18px;
+                width: 28px;
+                y: 4px;
+                border-radius: 9px;
+                background: Theme.primary-container;
+                Text {
+                    text: @tr("OP");
+                    color: Theme.on-primary-container;
+                    font-family: Theme.body;
+                    font-size: 9px;
+                    font-weight: 700;
+                }
+            }
+
+            Text {
+                text: root.c.time;
+                color: Theme.outline;
+                font-family: Theme.body;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+
+            if root.c.collapsed && root.c.hidden > 0: Rectangle {
+                height: 19px;
+                width: ht.preferred-width + 12px;
+                y: 3.5px;
+                border-radius: 9.5px;
+                background: Theme.secondary-container;
+                ht := Text {
+                    text: "+" + root.c.hidden;
+                    color: Theme.on-secondary-container;
+                    font-family: Theme.body;
+                    font-size: 10px;
+                    font-weight: 700;
+                }
+            }
+
+            Rectangle { horizontal-stretch: 1; }
+
+            Rectangle {
+                width: 32px;
+                height: 26px;
+                border-radius: 13px;
+                background: mt.pressed ? Theme.container-highest : transparent;
+                Ic { d: Icons.more; size: 17px; tint: Theme.on-surface-variant; }
+                mt := TouchArea { clicked => { root.menu(); } }
+            }
+        }
+
+        // Comment prose body
+        if !root.c.collapsed && root.c.text != "": Text {
+            text: root.c.text;
+            wrap: word-wrap;
+            color: Theme.on-surface;
+            font-family: Theme.body;
+            font-size: root.text-size * 1px;
+        }
+
+        // Monospace code block
+        if !root.c.collapsed && root.c.code != "": Rectangle {
+            border-radius: 12px;
+            background: Theme.container-lowest;
+            height: code-t.preferred-height + 16px;
+            code-t := Text {
+                x: 10px;
+                y: 8px;
+                width: parent.width - 20px;
+                text: root.c.code;
+                wrap: word-wrap;
+                color: Theme.on-surface;
+                font-family: "JetBrains Mono";
+                font-size: max(11px, (root.text-size - 2) * 1px);
+            }
+        }
+
+        // Extracted tappable link chips (vertical list to prevent horizontal clipping on narrow screens)
+        if !root.c.collapsed && root.c.links.length > 0: VerticalLayout {
+            spacing: 4px;
+            padding-top: 2px;
+            for lk in root.c.links: LinkChip {
+                link: lk;
+                clicked => { root.open-link(lk.url); }
+            }
+        }
+    }
+}
+
+component FeedPane inherits Rectangle {
+    in property <int> selected-id: -1;
+    background: Theme.surface;
+    property <length> pull-y: max(0px, feed-fl.content-y);
+    property <bool> pull-ready: root.pull-y > 42px;
+    property <int> scroll-gen: HnG.feed-scroll-gen;
+    changed scroll-gen => { feed-fl.content-y = 0px; }
+
+    // Status bar spacer (system bar is drawn fixed above in main.slint)
+    Rectangle { y: 0; height: 28px; }
+
+    // Header bar
+    HorizontalLayout {
+        x: 16px;
+        y: 34px;
+        width: parent.width - 32px;
+        height: 44px;
+        spacing: 4px;
+        Text {
+            text: @tr("Hacker News");
+            color: Theme.on-surface;
+            font-family: Theme.display;
+            font-size: 24px;
+            font-weight: 500;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        IconBtn { icon: Icons.search; clicked => { HnG.open-search(); } }
+        IconBtn { icon: Icons.refresh; clicked => { HnG.refresh-feed(); } }
+        IconBtn { icon: Icons.gear; clicked => { HnG.open-settings(); } }
+    }
+
+    // Horizontal feed category pill bar
+    Flickable {
+        x: 0;
+        y: 84px;
+        width: parent.width;
+        height: 42px;
+        content-width: chips.preferred-width + 32px;
+        chips := HorizontalLayout {
+            x: 16px;
+            y: 4px;
+            spacing: 6px;
+            PillChip { label: @tr("Top"); pad-x: 12px; selected: HnG.feed == 0; clicked => { HnG.select-feed(0); } }
+            PillChip { label: @tr("Best"); pad-x: 12px; selected: HnG.feed == 1; clicked => { HnG.select-feed(1); } }
+            PillChip { label: @tr("New"); pad-x: 12px; selected: HnG.feed == 2; clicked => { HnG.select-feed(2); } }
+            PillChip { label: @tr("Ask"); pad-x: 12px; selected: HnG.feed == 3; clicked => { HnG.select-feed(3); } }
+            PillChip { label: @tr("Show"); pad-x: 12px; selected: HnG.feed == 4; clicked => { HnG.select-feed(4); } }
+            PillChip { label: @tr("Jobs"); pad-x: 12px; selected: HnG.feed == 5; clicked => { HnG.select-feed(5); } }
+            PillChip { label: @tr("Saved"); pad-x: 12px; badge: HnG.saved-count; selected: HnG.feed == 6; clicked => { HnG.select-feed(6); } }
+        }
+    }
+
+    // Background loading progress line
+    LoadingBar {
+        x: 0;
+        y: 128px;
+        width: parent.width;
+        active: HnG.feed-loading;
+    }
+
+    // Pull-to-refresh hint banner
+    if root.pull-y > 10px: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 136px;
+        height: 28px;
+        width: prt.preferred-width + 24px;
+        border-radius: 14px;
+        background: root.pull-ready ? Theme.primary-container : Theme.container-high;
+        prt := Text {
+            text: root.pull-ready ? @tr("Release to refresh") : @tr("Pull to refresh");
+            color: root.pull-ready ? Theme.on-primary-container : Theme.on-surface-variant;
+            font-family: Theme.body;
+            font-size: 12px;
+            font-weight: 600;
+        }
+    }
+
+    feed-fl := Flickable {
+        x: 0;
+        y: 131px;
+        width: parent.width;
+        height: parent.height - 131px;
+        content-height: max(self.height + 1px, list-col.preferred-height + 28px);
+        flicked => {
+            if (self.content-y > 42px) {
+                HnG.refresh-feed();
+            }
+        }
+
+        list-col := VerticalLayout {
+            x: 12px;
+            y: 6px;
+            width: parent.width - 24px;
+            spacing: 8px;
+
+            if HnG.feed-error != "" && HnG.stories.length == 0: Rectangle {
+                height: err-col.preferred-height + 36px;
+                border-radius: 24px;
+                background: Theme.container-high;
+                err-col := VerticalLayout {
+                    x: 20px;
+                    y: 18px;
+                    width: parent.width - 40px;
+                    spacing: 12px;
+                    Text {
+                        text: HnG.feed-error;
+                        wrap: word-wrap;
+                        color: Theme.on-surface;
+                        font-family: Theme.body;
+                        font-size: 14px;
+                        horizontal-alignment: center;
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        PillChip { label: @tr("Retry"); solid: true; clicked => { HnG.refresh-feed(); } }
+                        PillChip { label: @tr("Settings"); clicked => { HnG.open-settings(); } }
+                    }
+                }
+            }
+
+            if HnG.feed == 6 && HnG.stories.length == 0: Rectangle {
+                height: 150px;
+                border-radius: 24px;
+                background: Theme.container-low;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    Ic { x: (parent.width - self.width) / 2; d: Icons.star; size: 32px; tint: Theme.outline; }
+                    Text {
+                        text: @tr("No saved stories yet");
+                        horizontal-alignment: center;
+                        color: Theme.on-surface;
+                        font-family: Theme.body;
+                        font-size: 15px;
+                        font-weight: 600;
+                    }
+                    Text {
+                        text: @tr("Bookmark stories to read them offline anytime.");
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                        color: Theme.on-surface-variant;
+                        font-family: Theme.body;
+                        font-size: 13px;
+                    }
+                }
+            }
+
+            if HnG.feed-loading && HnG.stories.length == 0: Rectangle {
+                height: 180px;
+                CheipLoader { size: 42px; }
+            }
+
+            for s in HnG.stories: StoryCard {
+                story: s;
+                selected: s.id == root.selected-id;
+                dim-read: HnG.dim-read;
+                open-main => { HnG.open-story(s.id, -1); }
+                open-comments => { HnG.open-story(s.id, 0); }
+                toggle-save => { HnG.toggle-save(s.id); }
+            }
+
+            if HnG.has-more && HnG.stories.length > 0: Rectangle {
+                height: 54px;
+                if !HnG.loading-more: PillChip {
+                    x: (parent.width - self.width) / 2;
+                    y: 8px;
+                    chip-h: 38px;
+                    pad-x: 22px;
+                    label: @tr("Load more stories");
+                    clicked => { HnG.load-more(); }
+                }
+                if HnG.loading-more: CheipLoader {
+                    x: (parent.width - 32px) / 2;
+                    y: 11px;
+                    size: 32px;
+                }
+            }
+        }
+    }
+}
+
+component DetailPane inherits Rectangle {
+    in property <bool> show-back: true;
+    background: Theme.surface;
+
+    property <int> scroll-gen: HnG.detail-scroll-gen;
+    changed scroll-gen => {
+        thread-fl.content-y = 0px;
+        reader-fl.content-y = 0px;
+    }
+
+    property <int> jump-gen: HnG.jump-gen;
+    changed jump-gen => {
+        if (HnG.comments.length > 0) {
+            thread-fl.content-y = -clamp(
+                HnG.jump-row * 105px,
+                0px,
+                max(0px, thread-fl.content-height - thread-fl.height)
+            );
+        }
+    }
+
+    // Status bar spacer
+    Rectangle { y: 0; height: 28px; }
+
+    // Top bar
+    HorizontalLayout {
+        x: 8px;
+        y: 34px;
+        width: parent.width - 16px;
+        height: 44px;
+        spacing: 4px;
+
+        if root.show-back: IconBtn { icon: Icons.back; clicked => { HnG.close-detail(); } }
+
+        // Segmented Comments / Reader switch when story has an external URL
+        if HnG.active-story.has-url: Rectangle {
+            height: 36px;
+            y: 4px;
+            width: seg.preferred-width + 8px;
+            border-radius: 18px;
+            background: Theme.container-high;
+            seg := HorizontalLayout {
+                x: 4px;
+                y: 3px;
+                spacing: 2px;
+                Rectangle {
+                    height: 30px;
+                    width: ct1.preferred-width + 18px;
+                    border-radius: 15px;
+                    background: HnG.detail-tab == 0 ? Theme.primary-container : transparent;
+                    ct1 := Text {
+                        text: @tr("Thread");
+                        color: HnG.detail-tab == 0 ? Theme.on-primary-container : Theme.on-surface-variant;
+                        font-family: Theme.body;
+                        font-size: 12px;
+                        font-weight: 600;
+                    }
+                    TouchArea { clicked => { HnG.set-detail-tab(0); } }
+                }
+                Rectangle {
+                    height: 30px;
+                    width: ct2.preferred-width + 18px;
+                    border-radius: 15px;
+                    background: HnG.detail-tab == 1 ? Theme.primary-container : transparent;
+                    ct2 := Text {
+                        text: @tr("Reader");
+                        color: HnG.detail-tab == 1 ? Theme.on-primary-container : Theme.on-surface-variant;
+                        font-family: Theme.body;
+                        font-size: 12px;
+                        font-weight: 600;
+                    }
+                    TouchArea { clicked => { HnG.set-detail-tab(1); } }
+                }
+            }
+        }
+
+        if !HnG.active-story.has-url: Text {
+            text: @tr("Discussion");
+            color: Theme.on-surface;
+            font-family: Theme.display;
+            font-size: 20px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+
+        Rectangle { horizontal-stretch: 1; }
+
+        IconBtn {
+            icon: HnG.active-story.saved ? Icons.star-f : Icons.star;
+            tint: HnG.active-story.saved ? Theme.tertiary : Theme.on-surface;
+            clicked => { HnG.toggle-save(HnG.active-story.id); }
+        }
+        IconBtn {
+            icon: Icons.share;
+            clicked => { HnG.share-story(HnG.detail-tab == 1 ? 1 : 0); }
+        }
+        if HnG.active-story.has-url: IconBtn {
+            icon: Icons.globe;
+            clicked => { HnG.open-url(HnG.active-story.url); }
+        }
+    }
+
+    LoadingBar {
+        x: 0;
+        y: 80px;
+        width: parent.width;
+        active: (HnG.detail-tab == 0 && HnG.thread-loading) || (HnG.detail-tab == 1 && HnG.reader-loading);
+    }
+
+    // ---- Comments View ----
+    thread-fl := Flickable {
+        visible: HnG.detail-tab == 0;
+        x: 0;
+        y: 83px;
+        width: parent.width;
+        height: parent.height - 83px;
+        content-height: max(self.height + 1px, thread-col.preferred-height + 84px);
+
+        thread-col := VerticalLayout {
+            x: 0;
+            y: 6px;
+            width: parent.width;
+            spacing: 0px;
+
+            // Story header card
+            Rectangle {
+                height: hdr-col.preferred-height + 14px;
+                hdr-card := Rectangle {
+                    x: 12px;
+                    y: 4px;
+                    width: parent.width - 24px;
+                    height: hdr-col.preferred-height;
+                    border-radius: 22px;
+                    background: Theme.container-high;
+
+                    hdr-col := VerticalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        padding-top: 14px;
+                        padding-bottom: 14px;
+                        spacing: 9px;
+
+                        if HnG.active-story.flair != "" || HnG.active-story.domain != "": HorizontalLayout {
+                            height: 20px;
+                            spacing: 6px;
+                            alignment: start;
+                            if HnG.active-story.flair != "": Rectangle {
+                                height: 20px;
+                                width: hft.preferred-width + 12px;
+                                border-radius: 10px;
+                                background: Theme.primary-container;
+                                hft := Text {
+                                    text: HnG.active-story.flair;
+                                    color: Theme.on-primary-container;
+                                    font-family: Theme.body;
+                                    font-size: 10px;
+                                    font-weight: 700;
+                                }
+                            }
+                            if HnG.active-story.domain != "": Text {
+                                text: HnG.active-story.domain;
+                                color: Theme.primary;
+                                font-family: Theme.body;
+                                font-size: 12px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        Text {
+                            text: HnG.active-story.title;
+                            wrap: word-wrap;
+                            color: Theme.on-surface;
+                            font-family: Theme.display;
+                            font-size: 19px;
+                            font-weight: 500;
+                        }
+
+                        // Metadata chips
+                        HorizontalLayout {
+                            height: 24px;
+                            spacing: 8px;
+                            alignment: start;
+                            HorizontalLayout {
+                                spacing: 2px;
+                                alignment: start;
+                                Ic { d: Icons.expand-less; size: 16px; tint: Theme.primary; y: (parent.height - self.height) / 2; }
+                                Text {
+                                    text: HnG.active-story.points;
+                                    color: Theme.on-surface-variant;
+                                    font-family: Theme.body;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            if HnG.active-story.author != "": Rectangle {
+                                height: 24px;
+                                width: ha.preferred-width + 14px;
+                                border-radius: 12px;
+                                background: Theme.container-highest;
+                                ha := Text {
+                                    text: HnG.active-story.author;
+                                    color: Theme.primary;
+                                    font-family: Theme.body;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                }
+                                TouchArea { clicked => { HnG.open-user(HnG.active-story.author); } }
+                            }
+                            Text {
+                                text: HnG.active-story.time;
+                                color: Theme.outline;
+                                font-family: Theme.body;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: HnG.active-story.comments + " " + @tr("comments");
+                                color: Theme.on-surface-variant;
+                                font-family: Theme.body;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        // Ask HN / self text
+                        if HnG.story-text != "": Text {
+                            text: HnG.story-text;
+                            wrap: word-wrap;
+                            color: Theme.on-surface;
+                            font-family: Theme.body;
+                            font-size: HnG.text-size * 1px;
+                        }
+
+                        if HnG.story-code != "": Rectangle {
+                            border-radius: 12px;
+                            background: Theme.container-lowest;
+                            height: scode.preferred-height + 16px;
+                            scode := Text {
+                                x: 10px;
+                                y: 8px;
+                                width: parent.width - 20px;
+                                text: HnG.story-code;
+                                wrap: word-wrap;
+                                color: Theme.on-surface;
+                                font-family: "JetBrains Mono";
+                                font-size: 12px;
+                            }
+                        }
+
+                        if HnG.story-links.length > 0: VerticalLayout {
+                            spacing: 4px;
+                            for lk in HnG.story-links: LinkChip {
+                                link: lk;
+                                clicked => { HnG.open-url(lk.url); }
+                            }
+                        }
+
+                        // Quick external actions
+                        if HnG.active-story.has-url: HorizontalLayout {
+                            height: 36px;
+                            spacing: 8px;
+                            alignment: start;
+                            PillChip {
+                                label: @tr("Read article");
+                                solid: true;
+                                clicked => { HnG.set-detail-tab(1); }
+                            }
+                            PillChip {
+                                label: @tr("Browser");
+                                clicked => { HnG.open-url(HnG.active-story.url); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Thread controls toolbar: sort, in-thread search, collapse-all
+            HorizontalLayout {
+                height: 44px;
+                padding-left: 12px;
+                padding-right: 12px;
+                padding-top: 4px;
+                padding-bottom: 6px;
+                spacing: 6px;
+                alignment: start;
+                PillChip { label: @tr("Top"); chip-h: 30px; pad-x: 12px; y: (parent.height - self.height) / 2; selected: HnG.comment-sort == 0; clicked => { HnG.set-comment-sort(0); } }
+                PillChip { label: @tr("Newest"); chip-h: 30px; pad-x: 12px; y: (parent.height - self.height) / 2; selected: HnG.comment-sort == 1; clicked => { HnG.set-comment-sort(1); } }
+                PillChip { label: @tr("Replies"); chip-h: 30px; pad-x: 12px; y: (parent.height - self.height) / 2; selected: HnG.comment-sort == 2; clicked => { HnG.set-comment-sort(2); } }
+                Rectangle { horizontal-stretch: 1; }
+                IconBtn {
+                    icon: Icons.search;
+                    active: HnG.in-thread-search;
+                    clicked => {
+                        HnG.in-thread-search = !HnG.in-thread-search;
+                        if (!HnG.in-thread-search) {
+                            HnG.thread-filter = "";
+                            HnG.set-thread-filter("");
+                        }
+                    }
+                }
+                IconBtn { icon: Icons.expand-less; clicked => { HnG.collapse-all(); } }
+            }
+
+            // In-thread search box
+            if HnG.in-thread-search: Rectangle {
+                height: 52px;
+                Rectangle {
+                    x: 12px;
+                    y: 2px;
+                    width: parent.width - 24px;
+                    height: 42px;
+                    border-radius: 21px;
+                    background: Theme.container-high;
+                    if HnG.thread-filter == "": Text {
+                        x: 16px;
+                        height: parent.height;
+                        vertical-alignment: center;
+                        text: @tr("Filter comments by word or author");
+                        color: Theme.on-surface-variant;
+                        font-family: Theme.body;
+                        font-size: 13px;
+                    }
+                    tfi := TextInput {
+                        x: 16px;
+                        width: parent.width - 56px;
+                        height: parent.height;
+                        vertical-alignment: center;
+                        single-line: true;
+                        text <=> HnG.thread-filter;
+                        color: Theme.on-surface;
+                        font-family: Theme.body;
+                        font-size: 14px;
+                        edited => { HnG.set-thread-filter(self.text); }
+                    }
+                    if HnG.thread-filter != "": IconBtn {
+                        x: parent.width - 42px;
+                        y: 1px;
+                        icon: Icons.close;
+                        clicked => {
+                            HnG.thread-filter = "";
+                            HnG.set-thread-filter("");
+                        }
+                    }
+                }
+            }
+
+            if HnG.thread-error != "" && HnG.comments.length == 0: Rectangle {
+                height: 120px;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    Text {
+                        text: HnG.thread-error;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                        color: Theme.on-surface-variant;
+                        font-family: Theme.body;
+                        font-size: 14px;
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        PillChip { label: @tr("Retry"); solid: true; clicked => { HnG.refresh-thread(); } }
+                    }
+                }
+            }
+
+            if HnG.thread-loading && HnG.comments.length == 0: Rectangle {
+                height: 140px;
+                CheipLoader { size: 38px; }
+            }
+
+            if !HnG.thread-loading && HnG.thread-error == "" && HnG.comments.length == 0: Rectangle {
+                height: 100px;
+                Text {
+                    text: HnG.thread-filter != "" ? @tr("No matching comments") : @tr("No comments yet");
+                    color: Theme.on-surface-variant;
+                    font-family: Theme.body;
+                    font-size: 14px;
+                }
+            }
+
+            for c in HnG.comments: CommentRow {
+                c: c;
+                text-size: HnG.text-size;
+                toggle => { HnG.toggle-comment(c.id); }
+                menu => { HnG.comment-menu(c.id); }
+                open-user => { HnG.open-user(c.author); }
+                open-link(u) => { HnG.open-url(u); }
+            }
+        }
+    }
+
+    // Floating root-thread jumper pills (bottom right)
+    if HnG.detail-tab == 0 && HnG.root-count > 1: Rectangle {
+        x: parent.width - 52px;
+        y: parent.height - 102px;
+        width: 40px;
+        height: 80px;
+        border-radius: 20px;
+        background: Theme.primary-container;
+        border-width: 1px;
+        border-color: Theme.primary.with-alpha(0.35);
+        VerticalLayout {
+            Rectangle {
+                height: 40px;
+                background: up-ta.pressed ? Theme.primary.with-alpha(0.22) : transparent;
+                border-top-left-radius: 20px;
+                border-top-right-radius: 20px;
+                Ic { d: Icons.expand-less; size: 20px; tint: Theme.on-primary-container; }
+                up-ta := TouchArea { clicked => { HnG.jump-root(-1); } }
+            }
+            Rectangle {
+                height: 40px;
+                background: dn-ta.pressed ? Theme.primary.with-alpha(0.22) : transparent;
+                border-bottom-left-radius: 20px;
+                border-bottom-right-radius: 20px;
+                Ic { d: Icons.expand-more; size: 20px; tint: Theme.on-primary-container; }
+                dn-ta := TouchArea { clicked => { HnG.jump-root(1); } }
+            }
+        }
+    }
+
+    // ---- Native Reader Mode View ----
+    reader-fl := Flickable {
+        visible: HnG.detail-tab == 1;
+        x: 0;
+        y: 83px;
+        width: parent.width;
+        height: parent.height - 83px;
+        content-height: max(self.height + 1px, rcol.preferred-height + 40px);
+
+        rcol := VerticalLayout {
+            x: 18px;
+            y: 12px;
+            width: parent.width - 36px;
+            spacing: 12px;
+
+            if HnG.reader-loading: Rectangle {
+                height: 220px;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 12px;
+                    CheipLoader { x: (parent.width - 38px) / 2; size: 38px; }
+                    Text {
+                        text: @tr("Extracting article…");
+                        horizontal-alignment: center;
+                        color: Theme.on-surface-variant;
+                        font-family: Theme.body;
+                        font-size: 13px;
+                    }
+                }
+            }
+
+            if HnG.reader-error != "": Rectangle {
+                height: rerr.preferred-height + 40px;
+                border-radius: 22px;
+                background: Theme.container-high;
+                rerr := VerticalLayout {
+                    x: 20px;
+                    y: 20px;
+                    width: parent.width - 40px;
+                    spacing: 12px;
+                    Text {
+                        text: HnG.reader-error;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                        color: Theme.on-surface;
+                        font-family: Theme.body;
+                        font-size: 14px;
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        PillChip { label: @tr("Open in Browser"); solid: true; clicked => { HnG.open-url(HnG.active-story.url); } }
+                        PillChip { label: @tr("Comments"); clicked => { HnG.set-detail-tab(0); } }
+                    }
+                }
+            }
+
+            if !HnG.reader-loading && HnG.reader-error == "" && HnG.reader-blocks.length > 0: VerticalLayout {
+                spacing: 12px;
+
+                Text {
+                    text: HnG.reader-title;
+                    wrap: word-wrap;
+                    color: Theme.on-surface;
+                    font-family: Theme.display;
+                    font-size: 22px;
+                    font-weight: 500;
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Text {
+                        text: HnG.reader-domain;
+                        color: Theme.primary;
+                        font-family: Theme.body;
+                        font-size: 12px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                    if HnG.reader-byline != "": Text {
+                        text: HnG.reader-byline;
+                        color: Theme.on-surface-variant;
+                        font-family: Theme.body;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    if HnG.reader-mins > 0: Text {
+                        text: HnG.reader-mins + " " + @tr("min read");
+                        color: Theme.outline;
+                        font-family: Theme.body;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    PillChip { label: "A−"; chip-h: 30px; pad-x: 12px; clicked => { HnG.bump-text(-1); } }
+                    PillChip { label: "A+"; chip-h: 30px; pad-x: 12px; clicked => { HnG.bump-text(1); } }
+                    PillChip { label: @tr("Browser"); chip-h: 30px; pad-x: 12px; clicked => { HnG.open-url(HnG.active-story.url); } }
+                }
+
+                Rectangle { height: 1px; background: Theme.outline-variant.with-alpha(0.6); }
+
+                for blk in HnG.reader-blocks: Rectangle {
+                    height: blk-content.preferred-height + (blk.kind == 2 || blk.kind == 3 ? 20px : 0px);
+                    border-radius: blk.kind == 3 ? 12px : blk.kind == 2 ? 14px : 0px;
+                    background: blk.kind == 3 ? Theme.container-lowest
+                              : blk.kind == 2 ? Theme.container-low
+                              : transparent;
+
+                    if blk.kind == 2: Rectangle {
+                        x: 0;
+                        y: 6px;
+                        width: 3px;
+                        height: parent.height - 12px;
+                        border-radius: 1.5px;
+                        background: Theme.primary;
+                    }
+
+                    blk-content := Text {
+                        x: blk.kind == 2 ? 14px : blk.kind == 3 ? 12px : blk.kind == 4 ? 12px : 0px;
+                        y: blk.kind == 2 || blk.kind == 3 ? 10px : 0px;
+                        width: parent.width - (blk.kind == 2 ? 24px : blk.kind == 3 ? 24px : blk.kind == 4 ? 12px : 0px);
+                        text: blk.kind == 4 ? "•  " + blk.text : blk.text;
+                        wrap: word-wrap;
+                        color: blk.kind == 2 ? Theme.on-surface-variant : Theme.on-surface;
+                        font-family: blk.kind == 3 ? "JetBrains Mono" : blk.kind == 0 ? Theme.display : Theme.body;
+                        font-size: blk.kind == 0 ? (HnG.text-size + 4) * 1px
+                                 : blk.kind == 3 ? max(11px, (HnG.text-size - 2) * 1px)
+                                 : (HnG.text-size + 1) * 1px;
+                        font-weight: blk.kind == 0 ? 600 : 400;
+                    }
+                }
+            }
+        }
+    }
+}
+
+component SearchOverlay inherits Rectangle {
+    background: Theme.surface;
+    TouchArea { }
+
+    Rectangle { y: 0; height: 28px; }
+
+    // Search top bar
+    HorizontalLayout {
+        x: 8px;
+        y: 34px;
+        width: parent.width - 16px;
+        height: 46px;
+        spacing: 6px;
+        IconBtn { icon: Icons.back; clicked => { HnG.search-open = false; } }
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 42px;
+            y: 2px;
+            border-radius: 21px;
+            background: Theme.container-high;
+            if HnG.search-query == "": Text {
+                x: 16px;
+                height: parent.height;
+                vertical-alignment: center;
+                text: @tr("Search Hacker News");
+                color: Theme.on-surface-variant;
+                font-family: Theme.body;
+                font-size: 14px;
+            }
+            si := TextInput {
+                x: 16px;
+                width: parent.width - 52px;
+                height: parent.height;
+                vertical-alignment: center;
+                single-line: true;
+                text <=> HnG.search-query;
+                color: Theme.on-surface;
+                font-family: Theme.body;
+                font-size: 15px;
+                accepted => { HnG.run-search(self.text); }
+            }
+            if HnG.search-query != "": IconBtn {
+                x: parent.width - 42px;
+                y: 1px;
+                icon: Icons.close;
+                clicked => {
+                    HnG.search-query = "";
+                    HnG.run-search("");
+                }
+            }
+        }
+        IconBtn { icon: Icons.search; tint: Theme.primary; clicked => { HnG.run-search(HnG.search-query); } }
+    }
+
+    // Sort & category filters
+    Flickable {
+        x: 0;
+        y: 86px;
+        width: parent.width;
+        height: 40px;
+        content-width: sf.preferred-width + 32px;
+        sf := HorizontalLayout {
+            x: 16px;
+            y: 3px;
+            spacing: 6px;
+            PillChip { label: @tr("Relevant"); selected: HnG.search-sort == 0; clicked => { HnG.set-search-sort(0); } }
+            PillChip { label: @tr("Recent"); selected: HnG.search-sort == 1; clicked => { HnG.set-search-sort(1); } }
+            Rectangle { width: 4px; }
+            PillChip { label: @tr("All"); selected: HnG.search-filter == 0; clicked => { HnG.set-search-filter(0); } }
+            PillChip { label: @tr("Stories"); selected: HnG.search-filter == 1; clicked => { HnG.set-search-filter(1); } }
+            PillChip { label: @tr("Ask"); selected: HnG.search-filter == 2; clicked => { HnG.set-search-filter(2); } }
+            PillChip { label: @tr("Show"); selected: HnG.search-filter == 3; clicked => { HnG.set-search-filter(3); } }
+            PillChip { label: @tr("Comments"); selected: HnG.search-filter == 4; clicked => { HnG.set-search-filter(4); } }
+        }
+    }
+
+    LoadingBar { x: 0; y: 128px; width: parent.width; active: HnG.search-loading; }
+
+    Flickable {
+        x: 0;
+        y: 132px;
+        width: parent.width;
+        height: parent.height - 132px;
+        content-height: max(self.height + 1px, scol.preferred-height + 24px);
+
+        scol := VerticalLayout {
+            x: 12px;
+            y: 6px;
+            width: parent.width - 24px;
+            spacing: 8px;
+
+            if HnG.search-query == "" && HnG.recent-searches.length > 0: VerticalLayout {
+                spacing: 8px;
+                Text {
+                    text: @tr("Recent searches");
+                    color: Theme.on-surface-variant;
+                    font-family: Theme.body;
+                    font-size: 13px;
+                    font-weight: 600;
+                }
+                for rq in HnG.recent-searches: Rectangle {
+                    height: 44px;
+                    border-radius: 16px;
+                    background: rta.pressed ? Theme.container-highest : Theme.container-high;
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        spacing: 10px;
+                        alignment: start;
+                        Ic { d: Icons.history; size: 18px; tint: Theme.on-surface-variant; y: 13px; }
+                        Text { text: rq; vertical-alignment: center; color: Theme.on-surface; font-family: Theme.body; font-size: 14px; }
+                    }
+                    rta := TouchArea {
+                        clicked => {
+                            HnG.search-query = rq;
+                            HnG.run-search(rq);
+                        }
+                    }
+                }
+            }
+
+            if HnG.search-error != "": Text {
+                text: HnG.search-error;
+                wrap: word-wrap;
+                color: Theme.error;
+                font-family: Theme.body;
+                font-size: 14px;
+                horizontal-alignment: center;
+            }
+
+            if HnG.search-loading && HnG.search-results.length == 0: Rectangle {
+                height: 160px;
+                CheipLoader { size: 38px; }
+            }
+
+            for sr in HnG.search-results: StoryCard {
+                story: sr;
+                dim-read: HnG.dim-read;
+                open-main => {
+                    HnG.search-open = false;
+                    HnG.open-story(sr.is-comment ? sr.story-id : sr.id, -1);
+                }
+                open-comments => {
+                    HnG.search-open = false;
+                    HnG.open-story(sr.is-comment ? sr.story-id : sr.id, 0);
+                }
+                toggle-save => { HnG.toggle-save(sr.id); }
+            }
+        }
+    }
+}
+
+component UserSheet inherits Rectangle {
+    background: #00000070;
+    TouchArea { clicked => { HnG.user-open = false; } }
+
+    Rectangle {
+        y: parent.height - self.height;
+        x: (parent.width - self.width) / 2;
+        width: min(parent.width, 540px);
+        height: min(parent.height * 0.78, 520px);
+        border-top-left-radius: 28px;
+        border-top-right-radius: 28px;
+        background: Theme.container;
+        TouchArea { }
+
+        Rectangle {
+            x: (parent.width - 36px) / 2;
+            y: 10px;
+            width: 36px;
+            height: 4px;
+            border-radius: 2px;
+            background: Theme.outline-variant;
+        }
+
+        HorizontalLayout {
+            x: 20px;
+            y: 24px;
+            width: parent.width - 32px;
+            height: 40px;
+            spacing: 10px;
+            Rectangle {
+                width: 40px;
+                height: 40px;
+                border-radius: 20px;
+                background: Theme.primary-container;
+                Ic { d: Icons.user; size: 22px; tint: Theme.on-primary-container; }
+            }
+            Text {
+                text: HnG.user-name;
+                color: Theme.on-surface;
+                font-family: Theme.display;
+                font-size: 21px;
+                font-weight: 500;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            IconBtn { icon: Icons.close; clicked => { HnG.user-open = false; } }
+        }
+
+        if HnG.user-loading: CheipLoader {
+            y: 120px;
+            size: 38px;
+        }
+
+        if !HnG.user-loading: Flickable {
+            x: 0;
+            y: 74px;
+            width: parent.width;
+            height: parent.height - 82px;
+            content-height: ucol.preferred-height + 24px;
+
+            ucol := VerticalLayout {
+                x: 20px;
+                width: parent.width - 40px;
+                spacing: 10px;
+
+                if HnG.user-error != "": Text {
+                    text: HnG.user-error;
+                    color: Theme.error;
+                    wrap: word-wrap;
+                    font-family: Theme.body;
+                    font-size: 14px;
+                }
+
+                if HnG.user-error == "": HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Rectangle {
+                        height: 28px;
+                        width: kt.preferred-width + 20px;
+                        border-radius: 14px;
+                        background: Theme.secondary-container;
+                        kt := Text {
+                            text: HnG.user-karma + " " + @tr("karma");
+                            color: Theme.on-secondary-container;
+                            font-family: Theme.body;
+                            font-size: 12px;
+                            font-weight: 600;
+                        }
+                    }
+                    if HnG.user-created != "": Rectangle {
+                        height: 28px;
+                        width: jdt.preferred-width + 20px;
+                        border-radius: 14px;
+                        background: Theme.container-high;
+                        jdt := Text {
+                            text: @tr("Since") + " " + HnG.user-created;
+                            color: Theme.on-surface-variant;
+                            font-family: Theme.body;
+                            font-size: 12px;
+                        }
+                    }
+                }
+
+                if HnG.user-about != "": Text {
+                    text: HnG.user-about;
+                    wrap: word-wrap;
+                    color: Theme.on-surface;
+                    font-family: Theme.body;
+                    font-size: 14px;
+                }
+
+                if HnG.user-items.length > 0: Text {
+                    text: @tr("Recent activity");
+                    color: Theme.primary;
+                    font-family: Theme.body;
+                    font-size: 13px;
+                    font-weight: 700;
+                }
+
+                for it in HnG.user-items: Rectangle {
+                    border-radius: 16px;
+                    background: uta.pressed ? Theme.container-highest : Theme.container-high;
+                    uit := VerticalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        padding-top: 11px;
+                        padding-bottom: 11px;
+                        spacing: 4px;
+                        Text {
+                            text: it.title;
+                            wrap: word-wrap;
+                            color: Theme.on-surface;
+                            font-family: Theme.body;
+                            font-size: 13px;
+                            font-weight: 600;
+                        }
+                        if it.is-comment && it.snippet != "": Text {
+                            text: it.snippet;
+                            wrap: word-wrap;
+                            color: Theme.on-surface-variant;
+                            font-family: Theme.body;
+                            font-size: 12px;
+                        }
+                        HorizontalLayout {
+                            height: 16px;
+                            spacing: 4px;
+                            alignment: start;
+                            if !it.is-comment: Ic { d: Icons.expand-less; size: 14px; tint: Theme.primary; y: (parent.height - self.height) / 2; }
+                            Text {
+                                text: (it.is-comment ? @tr("Comment") : it.points) + "  ·  " + it.time;
+                                color: Theme.outline;
+                                font-family: Theme.body;
+                                font-size: 11px;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    uta := TouchArea {
+                        clicked => {
+                            HnG.user-open = false;
+                            HnG.open-story(it.story-id, 0);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component ActionSheet inherits Rectangle {
+    background: #00000070;
+    TouchArea { clicked => { HnG.action-open = false; } }
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height;
+        width: min(parent.width, 440px);
+        height: 256px;
+        border-top-left-radius: 28px;
+        border-top-right-radius: 28px;
+        background: Theme.container;
+        TouchArea { }
+
+        VerticalLayout {
+            x: 16px;
+            y: 14px;
+            width: parent.width - 32px;
+            spacing: 4px;
+            Text {
+                text: HnG.action-author;
+                color: Theme.on-surface-variant;
+                font-family: Theme.body;
+                font-size: 13px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                height: 28px;
+            }
+            for act in [
+                { id: 0, icon: Icons.expand-less, label: @tr("Collapse root thread") },
+                { id: 1, icon: Icons.copy, label: @tr("Copy comment text") },
+                { id: 2, icon: Icons.share, label: @tr("Share comment link") },
+                { id: 3, icon: Icons.user, label: @tr("View author profile") },
+            ]: Rectangle {
+                height: 48px;
+                border-radius: 16px;
+                background: ata.pressed ? Theme.container-highest : transparent;
+                HorizontalLayout {
+                    padding-left: 14px;
+                    spacing: 14px;
+                    alignment: start;
+                    Ic { d: act.icon; size: 21px; tint: Theme.on-surface; y: 13.5px; }
+                    Text {
+                        text: act.label;
+                        vertical-alignment: center;
+                        color: Theme.on-surface;
+                        font-family: Theme.body;
+                        font-size: 15px;
+                    }
+                }
+                ata := TouchArea {
+                    clicked => { HnG.comment-action(act.id); }
+                }
+            }
+        }
+    }
+}
+
+export component HnApp inherits Rectangle {
+    background: Theme.surface;
+    property <bool> wide: root.width >= 720px;
+    property <length> split-w: min(400px, max(320px, root.width * 0.36));
+
+    init => { HnG.opened(); }
+
+    // Left / main feed pane
+    FeedPane {
+        x: 0;
+        y: 0;
+        width: root.wide ? root.split-w : root.width;
+        height: root.height;
+        selected-id: root.wide && HnG.detail-open ? HnG.active-story.id : -1;
+    }
+
+    // Split divider on wide screens / tablets
+    if root.wide: Rectangle {
+        x: root.split-w;
+        y: 0;
+        width: 1px;
+        height: root.height;
+        background: Theme.outline-variant.with-alpha(0.6);
+    }
+
+    // Wide empty state when no story selected
+    if root.wide && !HnG.detail-open: Rectangle {
+        x: root.split-w + 1px;
+        y: 0;
+        width: root.width - root.split-w - 1px;
+        height: root.height;
+        background: Theme.container-lowest;
+        VerticalLayout {
+            alignment: center;
+            spacing: 10px;
+            Ic { x: (parent.width - self.width) / 2; d: Icons.message; size: 40px; tint: Theme.outline; }
+            Text {
+                text: @tr("Select a story to read");
+                horizontal-alignment: center;
+                color: Theme.on-surface-variant;
+                font-family: Theme.display;
+                font-size: 18px;
+            }
+        }
+    }
+
+    // Detail pane: slides smoothly in narrow mode, pinned on right in wide mode
+    DetailPane {
+        show-back: !root.wide;
+        x: root.wide ? root.split-w + 1px : (HnG.detail-open ? 0px : root.width);
+        y: 0;
+        width: root.wide ? root.width - root.split-w - 1px : root.width;
+        height: root.height;
+        animate x { duration: Theme.spatial; easing: Theme.ease; }
+        visible: root.wide ? HnG.detail-open : self.x < root.width - 1px;
+    }
+
+    if HnG.search-open: SearchOverlay {
+        width: root.width;
+        height: root.height;
+    }
+
+    if HnG.user-open: UserSheet {
+        width: root.width;
+        height: root.height;
+    }
+
+    if HnG.action-open: ActionSheet {
+        width: root.width;
+        height: root.height;
+    }
+
+    if HnG.toast != "": Rectangle {
+        x: (root.width - self.width) / 2;
+        y: root.height - 88px;
+        height: tst.preferred-height + 20px;
+        width: min(root.width - 40px, tst.preferred-width + 32px);
+        border-radius: 14px;
+        background: Theme.inverse-surface;
+        tst := Text {
+            x: 16px;
+            width: parent.width - 32px;
+            text: HnG.toast;
+            color: Theme.inverse-on-surface;
+            font-family: Theme.body;
+            font-size: 13px;
+            font-weight: 500;
+            wrap: word-wrap;
+        }
+    }
+}

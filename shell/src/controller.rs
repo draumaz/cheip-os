@@ -134,7 +134,7 @@ pub fn when(ts: i64, now: NaiveDateTime) -> String {
 }
 
 /// App di sistema: (id, nome, nel dock)
-pub const SYSTEM_APPS: [(&str, &str, bool); 22] = [
+pub const SYSTEM_APPS: [(&str, &str, bool); 23] = [
     ("phone", "Phone", true),
     ("messages", "Messages", true),
     ("browser", "Browser", true),
@@ -157,6 +157,7 @@ pub const SYSTEM_APPS: [(&str, &str, bool); 22] = [
     ("maps", "Maps", false),
     ("code", "Code", false),
     ("remote", "Remote", false),
+    ("hn", "Hacker News", false),
 ];
 
 /// Apps for hardware not every device has: they exist only where the device
@@ -209,6 +210,8 @@ pub fn wipe_app_data(d: &mut crate::store::Data, id: &str) {
         "maps" => crate::ctl_maps::forget(),
         #[cfg(feature = "native")]
         "code" => crate::ctl_code::forget(),
+        #[cfg(feature = "native")]
+        "hn" => crate::ctl_hn::forget(),
         _ => {}
     }
     let pre = format!("{id}_");
@@ -275,6 +278,7 @@ pub fn glyph(ui: &AppWindow, id: &str) -> SharedString {
         "novagram" => i.get_app_novagram(),
         "maps" => i.get_app_maps(),
         "code" => i.get_app_code(),
+        "hn" => i.get_app_hn(),
         "linux.amberol" => i.get_music_f(),
         "linux.foliate" => i.get_doc_f(),
         "linux.tuba" => i.get_message_f(),
@@ -4521,6 +4525,8 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
     crate::ctl_maps::wire(ui);
     #[cfg(feature = "native")]
     crate::ctl_code::wire(ui);
+    #[cfg(feature = "native")]
+    crate::ctl_hn::wire(ui);
     crate::ctl_audio::wire(ui, &st);
     #[cfg(feature = "native")]
     crate::ctl_browser::wire(ui);

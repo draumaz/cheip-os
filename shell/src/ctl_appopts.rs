@@ -128,6 +128,17 @@ fn options(ui: &AppWindow, id: &str) -> Vec<OptRow> {
             v.push(action("maps_clear", "Delete the saved map", &format!("{} MB {}", crate::ctl_maps::cache_mb(), crate::i18n::tr("of map kept on the phone for when there is no network"))));
             v
         }
+        "hn" => {
+            #[allow(unused_mut)]
+            let mut v = vec![
+                choice("hn_tap", "When tapping a story", "You can always open comments from the count badge", &["Open thread", "Open Reader", "Open in Browser"], num("hn_tap", 0)),
+                choice("hn_text", "Reading text size", "For comments and Reader Mode", &["Small", "Medium", "Large"], num("hn_text", 1)),
+                switch("hn_dim_read", "Dim read stories", "Soften titles of stories you have opened", pref("hn_dim_read").as_deref() != Some("0")),
+            ];
+            #[cfg(feature = "native")]
+            v.push(action("hn_clear", "Clear cache and read history", &format!("{} KB cached (saved bookmarks stay)", crate::ctl_hn::cache_kb())));
+            v
+        }
         _ => vec![],
     }
 }
@@ -233,6 +244,11 @@ pub fn wire(ui: &AppWindow, _st: &Shared) {
                 #[cfg(feature = "native")]
                 crate::ctl_maps::reapply(&ui);
             }
+            "hn_dim_read" => {
+                save("hn_dim_read", if on { "1".into() } else { "0".into() });
+                #[cfg(feature = "native")]
+                crate::ctl_hn::reapply(&ui);
+            }
             k if k.starts_with("perm:") => {
                 let what = &k[5..];
                 crate::perms::set(&id, what, on);
@@ -279,6 +295,11 @@ pub fn wire(ui: &AppWindow, _st: &Shared) {
                 #[cfg(feature = "native")]
                 crate::ctl_maps::reapply(&ui);
             }
+            "hn_tap" | "hn_text" => {
+                save(key.as_str(), i.to_string());
+                #[cfg(feature = "native")]
+                crate::ctl_hn::reapply(&ui);
+            }
             "wx_unit" => {
                 save("wx_unit", i.to_string());
                 crate::ctl_weather::reapply(&ui);
@@ -313,6 +334,11 @@ pub fn wire(ui: &AppWindow, _st: &Shared) {
                 #[cfg(feature = "native")]
                 crate::ctl_maps::forget();
                 controller::toast(&ui, "Saved map deleted");
+            }
+            "hn_clear" => {
+                #[cfg(feature = "native")]
+                crate::ctl_hn::clear_cache(&ui);
+                controller::toast(&ui, "Cache and read history cleared");
             }
             "nova_signout" => {
                 #[cfg(feature = "native")]

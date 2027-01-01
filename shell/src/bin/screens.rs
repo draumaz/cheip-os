@@ -1008,6 +1008,20 @@ fn main() {
         ui.global::<cheip_shell::Nova>().set_call_on(false);
         return;
     }
+    // CHEIP_ONLY=hn: the Hacker News client feeds, thread, reader, search and user sheet
+    if std::env::var("CHEIP_ONLY").map(|v| v == "hn").unwrap_or(false) {
+        ctx.advance(1500);
+        shell.invoke_unlock();
+        ctx.advance(800);
+        open("hn");
+        ctx.advance(900);
+        for m in ["", "thread", "reader", "search", "user"] {
+            cheip_shell::ctl_hn::preview(&ui, m);
+            ctx.advance(700);
+            ctx.shot(if m.is_empty() { "hn".to_string() } else { format!("hn-{m}") }.as_str());
+        }
+        return;
+    }
     // CHEIP_ONLY=code: the editor on a small project, the files, the
     // problems, the assistant and the terminal
     if std::env::var("CHEIP_ONLY").map(|v| v == "code").unwrap_or(false) {
