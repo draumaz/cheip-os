@@ -1,0 +1,4 @@
+# The shell owns the gesture listener. Avoid a second keyboard client that
+# would hold the sensor open on the lock screen or in another navigation mode.
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="cheip-home-button", ENV{LIBINPUT_IGNORE_DEVICE}="1", GROUP="input", MODE="0640"
+SUBSYSTEM=="misc", KERNEL=="cheip-home-button-enable", GROUP="input", MODE="0440"

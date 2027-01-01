@@ -55,6 +55,10 @@ without Telegram app credentials uses Novagram's manual API key entry.
 
 For vibration, include the [Potter haptics update](haptics/README.md)
 for the matching kernel. The shell pauses vibration if the update is absent.
+For physical Home button navigation, include the [OneNav module, udev
+rule and startup hook](onenav/README.md) with the updated shell. OneNav
+requires the patched kernel and its complete set of matching modules.
+An unmodified release kernel can run the haptics update alone.
 
 ## Install (internal `userdata`)
 
@@ -105,6 +109,7 @@ Key bringup logs:
 - [`install.json`](install.json): fastboot + `lk2nd` install steps.
 - [`build.sh`](build.sh): builds `lk2nd-msm8953` (`lk2nd-motorola-potter.img`), applying any optional patches from `lk2nd/*.patch`.
 - [`haptics/`](haptics/README.md) contains the local driver patch and host tests.
+- [`onenav/`](onenav/README.md) contains the Home button driver and gesture tests.
 - [`pkg/`](pkg/): `cheip-device-motorola-potter` package:
   - `shell.env` selects FemtoVG, scales the UI and provides software fallback.
   - `10-cheip-usb-ssh.conf` and `potter-usb-ssh.start`: USB-only `sshd` on `172.16.42.1`.
@@ -130,6 +135,27 @@ Key bringup logs:
 - USB networking and SSH worked. Battery readings increased on USB.
   The BOE panel, wireless connectivity, audio, sensors, modem, camera and
   suspend still need validation.
+
+### Home button navigation
+
+Open **Settings → Display & touch → System navigation → Home button**.
+Tap the button below the display to return Home, hold it for Recents, or
+swipe across it in either direction to go Back. This mode removes the
+navigation pill and the screen-edge Back gestures. The original gesture
+and three-button modes remain available.
+
+**Sound & vibration → Touch vibration** is on by default and controls all
+four gestures. The button uses the same **Touch strength** as the rest of
+the interface and stays inactive while locked or asleep.
+
+The [experimental OneNav driver](onenav/README.md) needs a matching
+patched kernel. On the XT1687, all four physical gesture types reached
+the input driver. A subsequent normal boot loaded the separate kernel,
+button module and shell listener with the original user profile.
+
+The stock ROM keeps its two on-screen modes. The third option appears
+when a compatible button is available. If it disconnects, gestures
+return until the button is available again.
 
 ### Touch feedback
 
