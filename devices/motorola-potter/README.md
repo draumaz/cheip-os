@@ -1,10 +1,10 @@
 # Motorola Moto G5 Plus (`motorola-potter`)
 
-> **Port in progress (initial bringup).** First ROM image scaffolded on top
-> of the generic community postmarketOS `qcom-msm8953` target
-> (`linux-postmarketos-qcom-msm8953` v7.1.3-r0) and `lk2nd-msm8953`.
-> Awaiting live hardware testing on the device; priority is reliable boot
-> to the Cheip OS home screen with functioning touch.
+Cheip OS 0.6.48 boots on the XT1687 with the Tianma panel. The test
+phone ran the community postmarketOS `qcom-msm8953` target with
+`linux-postmarketos-qcom-msm8953` 7.1.3-r2 and its existing
+`lk2nd` 23.1-r1-postmarketos. See [Hardware tests](#hardware-tests)
+for the scope of verification.
 
 ## Hardware
 
@@ -18,26 +18,68 @@
 - **Touchscreen**: Synaptics RMI4 over I2C (`&i2c_3` at `0x20`, reset GPIO 64, IRQ GPIO 65, `pm8953_l22` + `pm8953_l6`)
 - **Crash logs**: `ramoops@ef000000` (512 KiB) with `CONFIG_PSTORE_RAM=y`
 
+## Building the ROM locally
+
+`build.sh` builds only the lk2nd bootloader. For the userdata image, use
+pmbootstrap with device `qcom-msm8953`, UI `cheip`, and the additional
+package `cheip-device-motorola-potter`.
+
+If `cheip-shell` fails with `cannot execute 'cc1'` under `crossdirect`,
+use pmbootstrap's global `--no-cross` option before `build`. With the
+Cheip packages staged and checksummed in pmaports, run this command.
+
+```sh
+pmbootstrap --no-cross build --arch aarch64 \
+    cheip-shell postmarketos-ui-cheip cheip-device-motorola-potter
+```
+
+This uses the target compiler under QEMU for `cheip-gpuflip`. Include
+`prebuilt/cheip-shell-aarch64` in the shell source archive to avoid compiling
+the Rust shell under emulation. Install with `--add cheip-device-motorola-potter`
+and copy the exported `qcom-msm8953.img` symlink's contents to
+`motorola-potter.img` with `cp -L`.
+
+For the scaled FemtoVG renderer, build the local shell with the AArch64
+sysroot described in `scripts/cross-sysroot.sh`. From the repository root,
+set `SYSROOT` to its path and run the following before packaging.
+
+```sh
+mkdir -p prebuilt
+CHEIP_ARCH=aarch64 CHEIP_FEATURES=device sh scripts/cross-shell.sh \
+    "$SYSROOT" prebuilt/cheip-shell-aarch64 strip
+```
+
+Include the modified shell sources and this executable in the Cheip source
+archive. The upstream binary lacks the render-width setting. A local build
+without Telegram app credentials uses Novagram's manual API key entry.
+
+For vibration, include the [Potter haptics update](haptics/README.md)
+for the matching kernel. The shell pauses vibration if the update is absent.
+
 ## Install (internal `userdata`)
 
-**Back up your data first.** This replaces Android on `userdata`.
-Write **only** to `boot` and `userdata` — never write to `aboot`, `sbl1`,
-`rpm`, `tz`, `modem`, `fsg`, `persist`, or `dsp`.
+**Back up internal storage first.** Flashing erases all of `userdata`,
+including an existing postmarketOS installation there. Leave `aboot`,
+`sbl1`, `rpm`, `tz`, `modem`, `fsg`, `persist` and `dsp` untouched.
+Use `fastboot devices` to identify the phone. If several devices are
+attached, add `-s SERIAL` to each command.
 
 1. Unlock the bootloader and charge the battery to at least 50%.
 2. Enter Motorola fastboot (Volume Down + Power) and connect over USB.
-3. Flash `lk2nd`:
+3. Keep an existing, working Potter `lk2nd`. If needed, install it from
+   Motorola fastboot with `fastboot flash boot lk2nd-motorola-potter.img`.
+4. Reboot while holding Volume Down to enter **lk2nd fastboot**.
    ```sh
-   fastboot flash boot lk2nd-motorola-potter.img
-   fastboot reboot   # hold Volume Down to enter lk2nd fastboot
+   fastboot reboot
    ```
-4. Flash Cheip OS to `userdata`:
+5. Check the lk2nd screen and flash Cheip OS to `userdata`.
    ```sh
-   fastboot flash userdata motorola-potter.img
+   fastboot -S 128M flash userdata motorola-potter.img
    fastboot reboot
    ```
 
-First boot default password: `147147` (user `cheip`).
+Allow time for filesystem expansion on first boot. Change the local build's
+initial password (`cheip` / `147147`) with `passwd` after signing in.
 
 To revert: boot into Motorola fastboot (Volume Down + Power) and flash
 stock Motorola firmware or a custom recovery and ROM.
@@ -62,8 +104,9 @@ Key bringup logs:
 - [`device.json`](device.json): port metadata and verified feature status.
 - [`install.json`](install.json): fastboot + `lk2nd` install steps.
 - [`build.sh`](build.sh): builds `lk2nd-msm8953` (`lk2nd-motorola-potter.img`), applying any optional patches from `lk2nd/*.patch`.
+- [`haptics/`](haptics/README.md) contains the local driver patch and host tests.
 - [`pkg/`](pkg/): `cheip-device-motorola-potter` package:
-  - `shell.env`: 3-tier Slint backend selection (`linuxkms-skia-opengl` → `linuxkms-femtovg` → `linuxkms-software`), `CHEIP_RENDERER=gpu`, `FD_MESA_DEBUG=inorder`, `GSK_RENDERER=cairo`, `SLINT_SCALE_FACTOR=3`.
+  - `shell.env` selects FemtoVG, scales the UI and provides software fallback.
   - `10-cheip-usb-ssh.conf` and `potter-usb-ssh.start`: USB-only `sshd` on `172.16.42.1`.
   - `potter-bringup.start`: logs display/touch/DRM diagnostics, retries `rmi4_i2c` bind on `*-0020` (upstream `cheip-shell.initd` only retries `*-004b`), and guards against dark WLED backlight (`brightness == 0`).
   - `60-cheip-potter.conf`: adds `lk2nd.pass-ramoops` to kernel cmdline.
@@ -72,4 +115,59 @@ Key bringup logs:
 
 ## Hardware Tests
 
-Pending first live bringup on physical hardware.
+- An XT1687 with the Tianma panel booted from internal storage and
+  completed setup. The first boot attempt shut down. Booting the same
+  kernel and initramfs once from RAM enabled first-boot expansion. A
+  subsequent restart used the installed lk2nd. On the latest restart,
+  USB went away and the screen stayed black until a long Power press.
+  The previous log stopped at filesystem unmounts with no saved crash
+  report. The boot partition still matched its original SHA-256 checksum.
+  If a restart stalls like this, hold Power until the phone restarts, then
+  release it. See the [Moto G5 Plus user guide, page 55](https://www.consumercellular.com/assets/documents/Manuals/Moto%20G5%20Plus%20User%20Guide.pdf#page=55).
+- The 1080×1920 panel runs at 60 Hz. The Synaptics s3203b on I²C address
+  `0x20` reported touches. DRM delivered page flips with FemtoVG on the
+  Adreno 506. Skia OpenGL stalled before the first frame on this unit.
+- USB networking and SSH worked. Battery readings increased on USB.
+  The BOE panel, wireless connectivity, audio, sensors, modem, camera and
+  suspend still need validation.
+
+### Touch feedback
+
+Open **Settings → Sound & vibration → Touch strength**. Potter starts
+at **Firm**. Choose Light, Medium, Firm or Strong to preview and save the
+level. Button and keyboard vibration have separate switches. Key presses
+use shorter pulses. These settings leave notification timing unchanged.
+
+The stock module reported repeated short-circuit interrupts on the XT1687.
+The local build uses a voltage cap of 1.74 V with the existing 400 mA
+current limit. The first short-circuit interrupt latches the driver off.
+See [driver notes and checks](haptics/README.md) for the test results and
+the manual pause option.
+
+### Renderer settings
+
+The local FemtoVG build draws at **720×1280** by default and uses GLES to
+scale to the panel's 1080×1920 mode. The logical layout remains 360×640.
+The tradeoff is slightly softer edges. On the XT1687, two continuous home
+page drags on the installed release averaged 59.1 and 59.6 fps. Earlier
+native-resolution runs averaged 31.0 fps. The cold Settings launch
+averaged 52.1 fps and two warm launches averaged 56.8 and 56.9 fps.
+These are DRM page flips during motion. They exclude
+the delay before the first flip and do not predict every app's frame rate.
+
+While an app grows from its icon, the home page fades into the wallpaper's
+existing blur. The icons return as the app shrinks. Recents can take a
+half-size preview directly from the last full app frame on the scaled GPU
+surface. Rotation, screen filters and unsupported renderers use the normal
+snapshot path.
+
+Set `/var/lib/cheip/render-width` to
+`1080` for native rendering, or use `900`, `720`, `540`, `450` or `360`.
+Remove the file to restore the default. Restart the shell for changes to
+take effect. Save your work first.
+
+A missing render node, `/var/lib/cheip/gpu-ui-off` or three consecutive
+early exits selects the CPU. The CPU path uses `SLINT_DRM_FLIP=1` to keep
+partially drawn frames off the screen. After two early exits the shell
+first tries native-resolution FemtoVG. Skia OpenGL is opt-in only on
+binaries that include it.

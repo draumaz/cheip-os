@@ -1,7 +1,7 @@
 # Maintainer: draumaz <draumaz@users.noreply.github.com>
 pkgname=cheip-device-motorola-potter
 pkgver=0.1.0
-pkgrel=0
+pkgrel=2
 pkgdesc="Cheip OS on the Motorola Moto G5 Plus (potter): display/GPU env, touch retry, USB SSH, ramoops"
 url="https://github.com/cheipstudio-cmyk/cheip-os"
 arch="noarch"

@@ -24,8 +24,8 @@
           "body": { "en": "With the phone off, hold Volume Down + Power until the bootloader screen appears. Connect the USB cable." }
         },
         {
-          "title": { "en": "Write lk2nd to boot" },
-          "body": { "en": "`fastboot flash boot lk2nd-motorola-potter.img`. Only flash boot and userdata: never write to aboot, sbl1, rpm, tz, modem, fsg, persist, or dsp." }
+          "title": { "en": "Keep a working Potter lk2nd or install it" },
+          "body": { "en": "Skip writing boot if Potter already runs a compatible lk2nd. Otherwise install the Potter build with `fastboot flash boot lk2nd-motorola-potter.img`. Never write to aboot, sbl1, rpm, tz, modem, fsg, persist or dsp." }
         },
         {
           "title": { "en": "Enter lk2nd fastboot" },
@@ -33,7 +33,7 @@
         },
         {
           "title": { "en": "Write Cheip OS to userdata" },
-          "body": { "en": "`fastboot flash userdata motorola-potter.img` (or sparse image if required by fastboot max-download-size)." }
+          "body": { "en": "Confirm the target with `fastboot devices` and ensure lk2nd fastboot is active. Run `fastboot -S 128M flash userdata motorola-potter.img`. This erases all existing userdata, including postmarketOS if installed there." }
         },
         {
           "title": { "en": "Restart into Cheip OS" },

@@ -5,17 +5,21 @@
   "soc": "Snapdragon 625 (MSM8953)",
   "pmos_device": "qcom-msm8953",
   "status": "port",
+  "tested": "0.6.48",
   "maintainer": "draumaz",
-  "works": [],
-  "missing": [
+  "works": [
     "display",
     "touch",
+    "haptics",
     "gpu",
     "usb",
+    "storage",
+    "battery",
+    "charging"
+  ],
+  "missing": [
     "wifi",
     "bluetooth",
-    "battery",
-    "charging",
     "audio",
     "sensors",
     "modem",
@@ -23,5 +27,5 @@
     "suspend"
   ],
   "install": "fastboot",
-  "notes": "Snapdragon 625 (MSM8953), 1080x1920 IPS LCD (Tianma tl052vdxp02 or BOE bs052fhm-a00-6c01), Adreno 506, Synaptics RMI4 touchscreen on i2c_3 (0x20). Uses generic community postmarketOS qcom-msm8953 (linux-postmarketos-qcom-msm8953 v7.1.3-r0) booted via lk2nd-msm8953 in boot and Cheip OS on internal userdata. Initial bringup image built; awaiting first live hardware test."
+  "notes": "XT1687 tested with the Tianma tl052vdxp02 panel, Synaptics s3203b touch and Adreno 506 using FemtoVG. Cheip OS on internal userdata booted with the installed lk2nd 23.1-r1-postmarketos and linux-postmarketos-qcom-msm8953 7.1.3-r2. Haptics require the local potter.1 module. One restart needed a long Power press. USB networking, SSH and battery charging were observed. BOE bs052fhm-a00-6c01 and the remaining subsystems need testing."
 }

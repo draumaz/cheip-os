@@ -63,7 +63,7 @@
 			[ -e "$d" ] || continue
 			name=$(basename "$d")
 			if [ ! -e "$d/driver" ] && [ -w /sys/bus/i2c/drivers/rmi4_i2c/bind ]; then
-				echo "$name" > /sys/bus/i2c/drivers/rmi4_i2c/bind >> "$LOG" 2>&1 || true
+				echo "$name" 2>> "$LOG" > /sys/bus/i2c/drivers/rmi4_i2c/bind || true
 			fi
 		done
 		sleep 2
