@@ -1,0 +1,17 @@
+#!/bin/sh
+# Configure Plymouth theme and avoid an unnecessary first-boot reboot from cheip-bootfix.
+C=/etc/plymouth/plymouthd.conf
+if ! grep -q "^Theme=cheip" "$C" 2>/dev/null; then
+	mkdir -p /etc/plymouth
+	printf '# Cheip OS boot logo (cheip-device-motorola-potter)\n[Daemon]\nTheme=cheip\n' > "$C"
+fi
+mkdir -p /var/lib/cheip
+touch /var/lib/cheip/bootfix-rebooted
+
+# Ensure OpenRC services are enabled even if postmarketos-ui-cheip ran before openrc.
+for s in dbus polkit networkmanager local cheip-bootcheck cheip-usb cheip-shell; do
+	[ -x "/etc/init.d/$s" ] && rc-update add "$s" default >/dev/null 2>&1 || true
+done
+rc-update del cheip-firmware default >/dev/null 2>&1 || true
+sed -i 's/^tty1::/#tty1::/' /etc/inittab 2>/dev/null || true
+exit 0

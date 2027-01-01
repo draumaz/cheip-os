@@ -1,0 +1,79 @@
+#!/bin/sh
+# Motorola Moto G5 Plus (motorola-potter) bringup diagnostics, touch bind retry,
+# and WLED backlight guard.
+(
+	LOG=/var/log/cheip-potter-bringup.txt
+	sleep 4
+
+	{
+		echo "=== motorola-potter bringup $(date) ==="
+		echo "kernel: $(uname -a)"
+		echo "cmdline: $(cat /proc/cmdline 2>/dev/null)"
+		echo "model: $(tr -d '\0' < /proc/device-tree/model 2>/dev/null)"
+		echo "compatible: $(tr '\0' ' ' < /proc/device-tree/compatible 2>/dev/null)"
+		echo "--- drm ---"
+		ls -l /dev/dri 2>&1
+		for c in /sys/class/drm/card*-*; do
+			[ -d "$c" ] || continue
+			echo "$(basename "$c"): status=$(cat "$c/status" 2>/dev/null) modes=$(tr '\n' ',' < "$c/modes" 2>/dev/null)"
+		done
+		echo "--- backlight (initial) ---"
+		for b in /sys/class/backlight/*; do
+			[ -d "$b" ] || continue
+			echo "$(basename "$b"): brightness=$(cat "$b/brightness" 2>/dev/null) max=$(cat "$b/max_brightness" 2>/dev/null) bl_power=$(cat "$b/bl_power" 2>/dev/null)"
+		done
+		echo "--- i2c 0x20 ---"
+		for d in /sys/bus/i2c/devices/*-0020; do
+			[ -e "$d" ] || continue
+			echo "$(basename "$d"): driver=$(basename "$(readlink "$d/driver" 2>/dev/null)" 2>/dev/null)"
+		done
+		echo "--- input devices (initial) ---"
+		grep -E '^(I:|N:|H:)' /proc/bus/input/devices 2>/dev/null
+		echo "--- dmesg (display/touch/gpu/usb) ---"
+		dmesg 2>/dev/null | grep -iE 'rmi|synaptics|panel|tianma|boe|mdss|msm|wled|adreno|zap|dwc3' | tail -n 80
+	} > "$LOG" 2>&1
+
+	# Guard against the Tianma/WLED quirk where brightness initializes at 0.
+	if [ ! -e /run/cheip-screen-off ]; then
+		for b in /sys/class/backlight/*; do
+			[ -d "$b" ] || continue
+			cur=$(cat "$b/brightness" 2>/dev/null || echo 0)
+			max=$(cat "$b/max_brightness" 2>/dev/null || echo 0)
+			if [ "${cur:-0}" -eq 0 ] && [ "${max:-0}" -gt 0 ] 2>/dev/null; then
+				target=$((max / 2))
+				[ "$target" -lt 1 ] && target=1
+				[ -w "$b/bl_power" ] && echo 0 > "$b/bl_power" 2>/dev/null || true
+				if [ -w "$b/brightness" ] && echo "$target" > "$b/brightness" 2>/dev/null; then
+					echo "backlight guard: $(basename "$b") 0 -> $target (max $max)" >> "$LOG"
+				fi
+			fi
+		done
+	fi
+
+	# Upstream cheip-shell.initd only retries rmi4_i2c on *-004b (Lumia).
+	# potter's Synaptics RMI4 controller sits on i2c_3 at 0x20.
+	i=1
+	while [ "$i" -le 5 ]; do
+		if grep -qiE 'Synaptics|rmi4' /proc/bus/input/devices 2>/dev/null; then
+			echo "touch check: present (attempt $i)" >> "$LOG"
+			break
+		fi
+		echo "touch check: missing (attempt $i), retrying rmi4_i2c bind on *-0020" >> "$LOG"
+		for d in /sys/bus/i2c/devices/*-0020; do
+			[ -e "$d" ] || continue
+			name=$(basename "$d")
+			if [ ! -e "$d/driver" ] && [ -w /sys/bus/i2c/drivers/rmi4_i2c/bind ]; then
+				echo "$name" > /sys/bus/i2c/drivers/rmi4_i2c/bind >> "$LOG" 2>&1 || true
+			fi
+		done
+		sleep 2
+		i=$((i + 1))
+	done
+
+	{
+		echo "--- input devices (final) ---"
+		grep -E '^(I:|N:|H:)' /proc/bus/input/devices 2>/dev/null
+	} >> "$LOG" 2>&1
+	chmod 644 "$LOG" 2>/dev/null || true
+) >/dev/null 2>&1 &
+exit 0

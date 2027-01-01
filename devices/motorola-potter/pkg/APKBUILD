@@ -1,0 +1,31 @@
+# Maintainer: draumaz <draumaz@users.noreply.github.com>
+pkgname=cheip-device-motorola-potter
+pkgver=0.1.0
+pkgrel=0
+pkgdesc="Cheip OS on the Motorola Moto G5 Plus (potter): display/GPU env, touch retry, USB SSH, ramoops"
+url="https://github.com/cheipstudio-cmyk/cheip-os"
+arch="noarch"
+license="GPL-3.0-or-later"
+depends="openrc cheip-shell postmarketos-ui-cheip openssh alsa-utils alsa-ucm-conf iio-sensor-proxy iio-sensor-proxy-openrc"
+install="$pkgname.post-install $pkgname.post-upgrade"
+source="
+	shell.env
+	10-cheip-usb-ssh.conf
+	potter-usb-ssh.start
+	potter-bringup.start
+	60-cheip-potter.conf
+"
+options="!check"
+
+package() {
+	install -Dm644 "$srcdir"/shell.env "$pkgdir"/var/lib/cheip/shell.env
+	install -Dm644 "$srcdir"/10-cheip-usb-ssh.conf "$pkgdir"/etc/ssh/sshd_config.d/10-cheip-usb-ssh.conf
+	install -Dm755 "$srcdir"/potter-usb-ssh.start "$pkgdir"/etc/local.d/potter-usb-ssh.start
+	install -Dm755 "$srcdir"/potter-bringup.start "$pkgdir"/etc/local.d/potter-bringup.start
+	install -Dm644 "$srcdir"/60-cheip-potter.conf "$pkgdir"/usr/lib/kernel-cmdline.d/60-cheip-potter.conf
+	# Keep sshd reachable over USB during bringup instead of replacing port 22
+	# with dropbear via cheip-remote.
+	install -Dm644 /dev/null "$pkgdir"/var/lib/cheip/remote-off
+}
+
+sha512sums="SKIP"

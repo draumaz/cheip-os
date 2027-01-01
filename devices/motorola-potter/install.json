@@ -1,0 +1,48 @@
+{
+  "_": "Install steps for the Motorola Moto G5 Plus (motorola-potter). lk2nd goes to the boot partition, Cheip OS to internal userdata. Android is replaced.",
+  "methods": {
+    "fastboot": {
+      "name": {
+        "en": "Install to internal memory (lk2nd + fastboot)"
+      },
+      "summary": {
+        "en": "Replaces Android. lk2nd goes to the boot partition and boots Cheip OS from the internal userdata partition."
+      },
+      "requirements": {
+        "en": [
+          "Motorola Moto G5 Plus (motorola-potter)",
+          "An unlocked bootloader",
+          "A USB data cable and fastboot on the computer",
+          "lk2nd-motorola-potter.img (lk2nd-msm8953)",
+          "Battery charged to at least 50%",
+          "A backup: everything on internal userdata is erased"
+        ]
+      },
+      "steps": [
+        {
+          "title": { "en": "Start Motorola fastboot" },
+          "body": { "en": "With the phone off, hold Volume Down + Power until the bootloader screen appears. Connect the USB cable." }
+        },
+        {
+          "title": { "en": "Write lk2nd to boot" },
+          "body": { "en": "`fastboot flash boot lk2nd-motorola-potter.img`. Only flash boot and userdata: never write to aboot, sbl1, rpm, tz, modem, fsg, persist, or dsp." }
+        },
+        {
+          "title": { "en": "Enter lk2nd fastboot" },
+          "body": { "en": "Run `fastboot reboot` and hold Volume Down while the phone starts until the lk2nd menu appears." }
+        },
+        {
+          "title": { "en": "Write Cheip OS to userdata" },
+          "body": { "en": "`fastboot flash userdata motorola-potter.img` (or sparse image if required by fastboot max-download-size)." }
+        },
+        {
+          "title": { "en": "Restart into Cheip OS" },
+          "body": { "en": "Run `fastboot reboot`. The first start expands the root filesystem and takes longer." }
+        }
+      ],
+      "revert": {
+        "en": "Start Motorola fastboot (Volume Down + Power) and flash stock Motorola firmware or a custom recovery and ROM. Never erase persist or modem partitions."
+      }
+    }
+  }
+}
