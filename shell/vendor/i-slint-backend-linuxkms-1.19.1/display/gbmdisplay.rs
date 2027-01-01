@@ -66,6 +66,13 @@ impl GbmDisplay {
             _ => false,
         }
     }
+
+    #[cfg(feature = "renderer-femtovg")]
+    pub fn render_surface(&self, width: u32, height: u32) -> std::io::Result<gbm::Surface<()>> {
+        self.gbm_device.create_surface(
+            width, height, self.surface_format, gbm::BufferObjectFlags::RENDERING,
+        )
+    }
 }
 
 impl super::Presenter for GbmDisplay {
@@ -76,17 +83,23 @@ impl super::Presenter for GbmDisplay {
                 .map_err(|err| format!("Could not lock gbm front buffer: {err}"))?
         };
 
-        let fb = super::add_framebuffer(
-            &self.drm_output.drm_device,
-            &front_buffer,
-            self.display_takes_modifiers,
-        )
-        .map_err(|e| format!("Error adding gbm buffer as framebuffer: {e}"))?;
-
-        front_buffer.set_userdata(OwnedFramebufferHandle {
-            handle: fb,
-            device: self.drm_output.drm_device.clone(),
-        });
+        // GBM recycles the same buffer objects. Keep one KMS registration per
+        // buffer until GBM destroys it, instead of an ADDFB/RMFB pair per draw.
+        let fb = if let Some(owned) = front_buffer.userdata() {
+            owned.handle
+        } else {
+            let fb = super::add_framebuffer(
+                &self.drm_output.drm_device,
+                &front_buffer,
+                self.display_takes_modifiers,
+            )
+            .map_err(|e| format!("Error adding gbm buffer as framebuffer: {e}"))?;
+            front_buffer.set_userdata(OwnedFramebufferHandle {
+                handle: fb,
+                device: self.drm_output.drm_device.clone(),
+            });
+            fb
+        };
 
         self.drm_output.present(front_buffer, fb)
     }

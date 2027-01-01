@@ -968,6 +968,7 @@ dependencies = [
  "drm-ffi",
  "gbm",
  "gbm-sys",
+ "glow 0.18.0",
  "glutin",
  "i-slint-common",
  "i-slint-core",

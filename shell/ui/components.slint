@@ -603,6 +603,7 @@ export component Slider inherits Rectangle {
 export component Segmented inherits Rectangle {
     in property <[string]> items;
     in-out property <int> selected;
+    in property <bool> vibrate-on-press: true;
     callback picked(int);
     height: 44px;
     HorizontalLayout {
@@ -619,7 +620,7 @@ export component Segmented inherits Rectangle {
                 font-family: Theme.body; font-size: 14px; font-weight: 600;
             }
             sa := TouchArea {
-                pointer-event(ev) => { if (ev.kind == PointerEventKind.down) { Shell.haptic(); } }
+                pointer-event(ev) => { if (root.vibrate-on-press && ev.kind == PointerEventKind.down) { Shell.haptic(); } }
                 clicked => { root.selected = i; root.picked(i); }
             }
         }

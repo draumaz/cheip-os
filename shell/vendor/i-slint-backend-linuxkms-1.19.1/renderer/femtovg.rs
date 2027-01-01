@@ -18,6 +18,10 @@ use glutin::{
 use crate::display::{Presenter, RenderingRotation, gbmdisplay::GbmDisplay};
 use crate::drmoutput::DrmOutput;
 
+mod scaled;
+use scaled::ScaledSurface;
+pub use scaled::scaled_frame_preview;
+
 pub struct FemtoVGRendererAdapter {
     renderer:
         i_slint_renderer_femtovg::FemtoVGRenderer<i_slint_renderer_femtovg::opengl::OpenGLBackend>,
@@ -26,8 +30,9 @@ pub struct FemtoVGRendererAdapter {
 }
 
 struct GlContextWrapper {
-    glutin_context: glutin::context::PossiblyCurrentContext,
+    glutin_context: Rc<glutin::context::PossiblyCurrentContext>,
     glutin_surface: glutin::surface::Surface<glutin::surface::WindowSurface>,
+    scaled: Option<Rc<ScaledSurface>>,
     gbm_display: Rc<GbmDisplay>,
 }
 
@@ -108,9 +113,23 @@ impl GlContextWrapper {
             .into()
     })?;
 
+        let context = Rc::new(context);
+        let scaled = if let Some(size) = scaled::requested_size(gbm_display.drm_output.size()) {
+            match ScaledSurface::new(gbm_display, &config, &context, &surface, size) {
+                Ok(scaled) => Some(scaled),
+                Err(err) => {
+                    eprintln!("FemtoVG: scaling unavailable ({err}), using native resolution");
+                    context.make_current(&surface).map_err(|e| e.to_string())?;
+                    None
+                }
+            }
+        } else {
+            None
+        };
         Ok(Self {
             glutin_context: context,
             glutin_surface: surface,
+            scaled,
             gbm_display: gbm_display.clone(),
         })
     }
@@ -119,7 +138,8 @@ impl GlContextWrapper {
 unsafe impl i_slint_renderer_femtovg::opengl::OpenGLInterface for GlContextWrapper {
     fn ensure_current(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if !self.glutin_context.is_current() {
-            self.glutin_context.make_current(&self.glutin_surface).map_err(
+            let surface = self.scaled.as_ref().map_or(&self.glutin_surface, |s| &s.surface);
+            self.glutin_context.make_current(surface).map_err(
                 |glutin_error| -> PlatformError {
                     format!("FemtoVG: Error making context current: {glutin_error}").into()
                 },
@@ -129,14 +149,20 @@ unsafe impl i_slint_renderer_femtovg::opengl::OpenGLInterface for GlContextWrapp
     }
 
     fn swap_buffers(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        // Make sure the in-flight font-buffer from the previous swap_buffers call has been
-        // posted to the screen.
+        if let Some(scaled) = &self.scaled {
+            scaled.blit(&self.glutin_context, &self.glutin_surface)?;
+        }
+        // The previous scanout buffer must stay locked until its flip lands.
         self.gbm_display.drm_output.wait_for_page_flip();
         self.glutin_surface.swap_buffers(&self.glutin_context).map_err(
             |glutin_error| -> PlatformError {
                 format!("FemtoVG: Error swapping buffers: {glutin_error}").into()
             },
         )?;
+        if let Some(scaled) = &self.scaled {
+            self.glutin_context.make_current(&scaled.surface)?;
+            scaled.remember_frame();
+        }
         Ok(())
     }
 
@@ -163,13 +189,12 @@ impl FemtoVGRendererAdapter {
         let drm_output = DrmOutput::new(device_opener)?;
         let egl_display = Rc::new(crate::display::gbmdisplay::GbmDisplay::new(drm_output)?);
 
-        let (width, height) = egl_display.drm_output.size();
+        let context = GlContextWrapper::new(&egl_display)?;
+        let (width, height) = context.scaled.as_ref().map_or(egl_display.drm_output.size(), |s| s.size);
         let size = i_slint_core::api::PhysicalSize::new(width, height);
 
         let renderer = Box::new(Self {
-            renderer: i_slint_renderer_femtovg::FemtoVGRenderer::new(GlContextWrapper::new(
-                &egl_display,
-            )?)?,
+            renderer: i_slint_renderer_femtovg::FemtoVGRenderer::new(context)?,
             gbm_display: egl_display,
             size,
         });
@@ -202,5 +227,8 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for FemtoVGRendererAdapt
     }
     fn size(&self) -> i_slint_core::api::PhysicalSize {
         self.size
+    }
+    fn render_scale(&self) -> f32 {
+        self.size.width as f32 / self.gbm_display.drm_output.size().0 as f32
     }
 }

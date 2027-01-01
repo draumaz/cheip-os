@@ -2503,6 +2503,7 @@ dependencies = [
  "drm",
  "gbm",
  "gbm-sys",
+ "glow",
  "glutin",
  "i-slint-common",
  "i-slint-core",

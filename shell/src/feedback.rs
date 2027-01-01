@@ -172,10 +172,12 @@ mod imp {
 
     pub fn play(s: Sound, volume: f32) {
         let Some(path) = file(s) else { return };
-        if !crate::media::gst_ready() {
-            return;
-        }
         std::thread::spawn(move || {
+            // The first sound initializes GStreamer and scans plugins. Keep that
+            // work off the UI thread so it cannot stall the unlock animation.
+            if !crate::media::gst_ready() {
+                return;
+            }
             let Some(uri) = crate::media::file_uri(&path) else { return };
             let Ok(pb) = gst::ElementFactory::make("playbin").property("uri", &uri).build() else { return };
             pb.set_property("volume", volume.clamp(0.0, 1.0) as f64);
@@ -201,6 +203,9 @@ mod imp {
     pub fn vibrate(ms: u16) {
         use std::sync::mpsc::{channel, Sender};
         use std::sync::{Mutex, OnceLock};
+        if std::env::var_os("CHEIP_HAPTICS_OFF").is_some() {
+            return;
+        }
         static TX: OnceLock<Mutex<Sender<u16>>> = OnceLock::new();
         let tx = TX.get_or_init(|| {
             let (tx, rx) = channel::<u16>();
@@ -288,9 +293,30 @@ mod imp {
 
 pub use imp::{play, vibrate};
 
+// Change touch feedback by duration. Alerts and games keep their own timings.
+// Fast typing needs shorter pulses so adjacent keys still feel distinct.
+pub fn touch_ms(level: i32, typing: bool) -> u16 {
+    const PULSES: [(u16, u16); 4] = [(6, 7), (30, 18), (55, 30), (85, 42)];
+    let (tap, key) = PULSES[level.clamp(0, 3) as usize];
+    if typing { key } else { tap }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn touch_strength_is_bounded_and_preserves_the_original_light_tick() {
+        assert_eq!((touch_ms(0, false), touch_ms(0, true)), (6, 7));
+        for typing in [true, false] {
+            assert_eq!(touch_ms(-1, typing), touch_ms(0, typing));
+            assert_eq!(touch_ms(99, typing), touch_ms(3, typing));
+            for level in 1..=3 {
+                assert!(touch_ms(level, typing) > touch_ms(level - 1, typing));
+                assert!(touch_ms(level, true) < touch_ms(level, false));
+            }
+        }
+    }
 
     #[test]
     fn synth_and_wav() {

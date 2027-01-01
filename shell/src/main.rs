@@ -64,5 +64,13 @@ fn main() -> Result<(), slint::PlatformError> {
     });
     // the phone's own Home and Back keys: navigation may leave the screen
     ui.global::<cheip_shell::Sys>().set_has_nav_keys(cheip_shell::keys::has_nav_keys());
+    // LinuxKMS paints before dispatching the first queued callback. Keep the
+    // splash opaque for that frame even if initialization outlasted its timer.
+    if backend == "linuxkms-femtovg" && !on_cpu && std::env::var_os("CHEIP_RENDER_WIDTH").is_some() {
+        ui.set_scaled_transitions(true);
+        if ui.as_weak().upgrade_in_event_loop(|ui| ui.set_prepare_scenes(false)).is_ok() {
+            ui.set_prepare_scenes(true);
+        }
+    }
     ui.run()
 }

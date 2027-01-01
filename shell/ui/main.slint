@@ -124,14 +124,24 @@ export component AppWindow inherits Window {
     title: @tr("Cheip OS");
     preferred-width: 360px;
     preferred-height: 640px;
-    background: Theme.surface;
+    background: boot.covering ? boot.backdrop : Theme.surface;
     default-font-family: "Google Sans Flex";
 
+    in property <bool> prepare-scenes: false;
+    in property <bool> scaled-transitions: false;
+    // A frame can stand in for a fresh Recents snapshot only when the app
+    // fills the display, without a transition, lock screen or display filter.
+    out property <string> preview-app: root.awake && !boot.visible && Shell.screen == ScreenId.home
+        && Shell.app-open && host.visible && host.built && !host.moving && host.splash-a <= 0.01
+        && !Shell.rotating && !controls-slide.visible && !Shell.power-menu && !Shell.headsup-shown
+        && !Shell.capturing && Sys.night-alpha <= 0.001 && (Sys.has-backlight || Sys.brightness >= 0.98)
+        ? Shell.app-id : "";
     property <bool> unlocked: Shell.screen != ScreenId.lock;
     // Screen off: nothing under the black layer is drawn or animated, so the
     // clock and battery updates cost almost nothing (0.6.0 kept redrawing
     // the whole interface behind it: battery drain while locked)
-    property <bool> awake: !Shell.screen-off;
+    // Setup is opaque too, including when editing the date or time.
+    property <bool> awake: !Shell.screen-off && !Setup.show;
     property <bool> system-app: Shell.app-id == "calendar" || Shell.app-id == "notes" || Shell.app-id == "camera" || Shell.app-id == "settings" || Shell.app-id == "phone" || Shell.app-id == "messages" || Shell.app-id == "browser" || Shell.app-id == "files" || Shell.app-id == "clock" || Shell.app-id == "calculator" || Shell.app-id == "store" || Shell.app-id == "detox" || Shell.app-id == "2048" || Shell.app-id == "tower" || Shell.app-id == "weather" || Shell.app-id == "music" || Shell.app-id == "radio" || Shell.app-id == "mail" || Shell.app-id == "novagram" || Shell.app-id == "maps" || Shell.app-id == "code" || Shell.app-id == "remote";
 
     // Avanzamento del gesto di chiusura (0 = app intera, 1 = scheda piccola)
@@ -179,23 +189,28 @@ export component AppWindow inherits Window {
         else { rotwrap.into-switcher(); }
     }
 
-    rotwrap := Rectangle {
+    Rectangle {
     width: root.width; height: root.height;
     transform-rotation: Shell.rot-from * 1deg;
     transform-scale: Shell.rot-scale;
     cache-rendering-hint: Shell.rotating;
     animate transform-rotation { duration: Shell.rot-snap ? 0ms : 360ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
     animate transform-scale { duration: Shell.rot-snap ? 0ms : 360ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
+    // Skip the covered scene during the bloom and reuse it during the fade.
+    rotwrap := Rectangle {
+    width: root.width; height: root.height;
+    visible: !boot.covering;
+    cache-rendering-hint: boot.visible && !boot.warming && !Theme.lite;
+    // Stop drawing the page and its backdrop under a full-screen window.
+    property <bool> show-home: root.awake && (root.unlocked || lock.y < 0px || boot.warming)
+        && !root.under-controls && !(DetoxG.active && !Shell.app-open)
+        && !(Shell.app-open && !root.dragging && (Theme.lite || (host.t > 0.999 && host.dp < 0.001)));
     home := HomeScreen {
         width: root.width; height: root.height; inset: root.bottom-h; inset-r: root.side-w;
         shown: Shell.screen == ScreenId.home && !Shell.app-open;
         app-closing: host.t > 0.02;
-        // Never paint the home behind a full-screen app: the app is opaque and
-        // covers it, and a translucent home is a full-screen layer to blend.
-        // Lite hides it at once; on the GPU only once the window has fully grown
-        // and is not being dragged or easing back from a drag
-        visible: root.awake && !root.under-controls && !(Shell.app-open && !root.dragging && (Theme.lite || (host.t > 0.999 && host.dp < 0.001))) && !(DetoxG.active && !Shell.app-open);
-        cache-rendering-hint: root.controls-moving && !host.moving;
+        visible: rotwrap.show-home && backdrop.opacity < 1;
+        cache-rendering-hint: root.controls-moving;
         // No scaling of the home while an app opens or closes: a scale that
         // changes every frame makes Skia rasterize every label and icon again
         // at a new size, on the CPU (open and close at about 5 fps, 0.4.93).
@@ -206,6 +221,17 @@ export component AppWindow inherits Window {
         width: root.width; height: root.height;
         visible: root.awake && Shell.screen == ScreenId.home && !(Shell.app-open && !root.dragging && host.t > 0.999);
     }
+    // Fade the icons into the wallpaper's existing blur as the window grows.
+    // This leaves one small texture behind the moving app and no saved copy
+    // of widgets, status icons or notifications to go stale when it closes.
+    backdrop := Image {
+        width: root.width; height: root.height;
+        source: Style.wp-blur;
+        image-fit: fill;
+        opacity: root.scaled-transitions && !Style.amoled && !DetoxG.active
+            && Style.wp-blur.width > 0 ? min(1, host.t * 5) : 0;
+        visible: rotwrap.show-home && self.opacity > 0.001;
+    }
     // Home dimmed under an app: one translucent rectangle over it. An opacity
     // on the home itself made the GPU draw the whole home into a layer and
     // blend it back, every frame of every app animation
@@ -214,7 +240,7 @@ export component AppWindow inherits Window {
         property <float> a: (Shell.app-open || Shell.screen == ScreenId.switcher) ? 0.85 * (1 - root.drag-p) : 0;
         animate a { duration: root.dragging ? 0ms : Theme.slow; easing: Theme.ease; }
         background: Theme.surface.with-alpha(self.a);
-        visible: self.a > 0.01 && home.visible;
+        visible: self.a > 0.01 && rotwrap.show-home;
     }
 
     // Below the app window: the window shrinks over it into its card
@@ -270,8 +296,10 @@ export component AppWindow inherits Window {
         // one that can change every frame (a video) would only refill a cache
         visible: root.awake && self.t > 0.002 && !(root.under-controls && !Shell.wl-app);
         cache-rendering-hint: root.controls-moving && !self.moving && !Shell.wl-app;
-        clip: true;
-        background: Theme.surface;
+        // A clip on the growing window allocates a new layer every frame.
+        // The splash and scaled preview already draw their own corners.
+        clip: !self.splash && !self.scaled-shot;
+        background: self.splash || self.scaled-shot ? transparent : Theme.surface;
         // a widget is still there under its window: one fades into the other
         opacity: Shell.from-widget && !Theme.lite && !root.dragging ? min(1, self.t * 6) : 1;
 
@@ -279,6 +307,11 @@ export component AppWindow inherits Window {
         // picture: one texture instead of the whole app tree every frame
         property <bool> moving: root.dragging || self.t < 0.999 || self.dp > 0.001;
         property <bool> use-shot: Shell.has-app-shot && self.moving;
+        // A card growing from a wider icon always fits the picture by width.
+        // Keep the normal cover alignment for narrower origins (e.g. landscape).
+        property <bool> scaled-shot: root.scaled-transitions && self.use-shot
+            && Shell.app-shot.width * root.height == Shell.app-shot.height * root.width
+            && Shell.from-size / max(1px, self.from-h) >= root.width / root.height;
         // No picture yet (first opening): a splash, the app's icon on its
         // surface, like Android. The live app is drawn only once the window
         // has grown: no full app tree scaled and faded every frame
@@ -289,6 +322,7 @@ export component AppWindow inherits Window {
         if host.splash-a > 0.01 && !host.use-shot: Rectangle {
             z: 1;
             opacity: host.splash-a;
+            border-radius: host.border-radius;
             // born as the icon, in its colour and filling the window; the
             // icon keeps its size while the page's surface opens around it
             property <float> grown: max(0, min(1, host.t * 1.6));
@@ -297,12 +331,29 @@ export component AppWindow inherits Window {
                 width: min(parent.width, parent.height) * (Shell.from-widget ? 0.36 : 1 - 0.64 * parent.grown); height: self.width;
                 border-radius: self.width / 2;
                 background: Shell.app-has-picture ? transparent : Theme.primary-container;
-                clip: true;
+                clip: Shell.app-has-picture;
                 if !Shell.app-has-picture: Icon { d: Shell.app-glyph; size: parent.width * 0.5; tint: Theme.on-primary-container; }
                 if Shell.app-has-picture: Image { width: parent.width; height: parent.height; source: Shell.app-picture; image-fit: contain; }
             }
         }
-        if host.use-shot: Image {
+        // Draw the picture at a fixed size, then scale the rounded clip with
+        // the window. The clip changes, but its children stay cached on the GPU.
+        if host.scaled-shot: Rectangle {
+            property <float> zoom: max(0.001, host.width / root.width);
+            x: 0; y: 0; width: root.width; height: host.height / self.zoom;
+            transform-origin: { x: 0px, y: 0px };
+            transform-scale: self.zoom;
+            border-radius: host.border-radius / self.zoom;
+            clip: true;
+            Image {
+                x: 0; y: 0; width: root.width; height: root.height;
+                source: Shell.app-shot;
+                image-fit: cover;
+                vertical-alignment: top;
+            }
+            Rectangle { x: 0; y: 0; width: root.width; height: 28px; background: Theme.surface; }
+        }
+        if host.use-shot && !host.scaled-shot: Image {
             x: 0; y: 0; width: parent.width; height: parent.height;
             source: Shell.app-shot;
             image-fit: cover;
@@ -314,12 +365,14 @@ export component AppWindow inherits Window {
         property <float> icon-a: host.use-shot && (Shell.from-h < 0px || Shell.from-widget) && !root.dragging ? max(0, min(1, (0.42 - self.t) / 0.3)) : 0;
         if host.icon-a > 0.01: Rectangle {
             z: 2;
+            border-radius: host.scaled-shot ? host.border-radius : 0px;
+            clip: host.scaled-shot && Shell.app-has-picture;
             background: (Shell.from-widget ? Shell.from-color : Shell.app-has-picture ? Theme.surface : Theme.primary-container).with-alpha(host.icon-a);
             if !Shell.app-has-picture && !Shell.from-widget: Icon { d: Shell.app-glyph; size: min(parent.width, parent.height) * 0.5; tint: Theme.on-primary-container.with-alpha(host.icon-a); }
             if Shell.app-has-picture && !Shell.from-widget: Image { width: min(parent.width, parent.height); height: self.width; source: Shell.app-picture; image-fit: contain; opacity: host.icon-a; }
         }
         // the picture's own status bar stays hidden: the real one is fixed
-        if host.use-shot: Rectangle {
+        if host.use-shot && !host.scaled-shot: Rectangle {
             x: 0; y: 0; width: parent.width; height: 28px * parent.width / root.width;
             background: Theme.surface;
         }
@@ -707,19 +760,27 @@ export component AppWindow inherits Window {
         // 0 closed, 1 all the way down
         property <float> p: max(0, min(1, self.reveal / max(1px, root.height)));
         property <length> corner: min(32px, min(self.reveal / 2, (root.height - self.reveal) / 2));
-        visible: root.awake && self.reveal > 0.5px;
+        // Populate the panel's icons and labels under the opaque splash too.
+        visible: root.awake && (self.reveal > 0.5px || boot.warming);
         changed reveal => { root.controls-settled = self.reveal > root.height - 0.5px; }
         // what is under goes darker with the pull
-        if !Theme.lite && !root.under-controls: Rectangle { background: #000000.with-alpha(0.5 * controls-slide.p); }
+        if !Theme.lite && !root.under-controls: Rectangle {
+            y: controls-slide.reveal - controls-slide.corner;
+            height: parent.height - self.y;
+            background: #000000.with-alpha(0.5 * controls-slide.p);
+        }
         // The round lower edge: a plate behind the panel, whose own cut is a
         // straight one (a rounded clip is a layer of its own on the GPU)
-        Rectangle {
-            y: 0; height: controls-slide.reveal;
+        if controls-slide.corner > 0px: Rectangle {
+            // The panel covers all but this narrow strip at its bottom.
+            y: controls-slide.reveal - self.height;
+            height: 2 * controls-slide.corner;
             background: controls.background;
             border-bottom-left-radius: controls-slide.corner; border-bottom-right-radius: controls-slide.corner;
         }
         Rectangle {
-            y: 0; width: parent.width; height: max(0px, controls-slide.reveal - controls-slide.corner);
+            y: 0; width: parent.width;
+            height: boot.warming ? root.height : max(0px, controls-slide.reveal - controls-slide.corner);
             clip: true;
             Rectangle {
                 // it stays where it is and is uncovered: moved, the large
@@ -1133,8 +1194,12 @@ export component AppWindow inherits Window {
         TouchArea { }
     }
 
-    // Boot animation on top of everything, removes itself when done
-    if Shell.show-splash: BootSplash { width: root.width; height: root.height; }
+    }
+    boot := BootSplash {
+        play: Shell.show-splash;
+        warming: root.prepare-scenes && Shell.show-splash && !Theme.lite;
+        width: root.width; height: root.height;
+    }
     // Night Light: an amber layer over everything, touches go through
     if Sys.night-alpha > 0.001 && !Shell.capturing: Rectangle {
         background: #ffa64d.with-alpha(Sys.night-alpha);

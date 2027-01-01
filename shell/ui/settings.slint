@@ -652,6 +652,22 @@ export component SettingsApp inherits Rectangle {
                 }
             }
         }
+        Header { text: @tr("Touch feedback"); }
+        SwitchItem {
+            first: true; last: true; label: @tr("Touch vibration");
+            detail: Sys.haptics-paused ? @tr("Vibration is paused") : @tr("Buttons and switches");
+            on: Sys.touch-vib; enabled: !Sys.haptics-paused;
+            toggled(v) => { Sys.pref("touchvib", v ? 1 : 0); }
+        }
+        if !Sys.haptics-paused && (Sys.touch-vib || Sys.kbd-vibrate): Header { text: @tr("Touch strength"); }
+        if !Sys.haptics-paused && (Sys.touch-vib || Sys.kbd-vibrate): Segmented {
+            height: 48px;
+            items: [@tr("Light"), @tr("Medium"), @tr("Firm"), @tr("Strong")];
+            selected: Sys.touch-strength;
+            // Preview the newly selected pulse only, without the previous level on press.
+            vibrate-on-press: false;
+            picked(i) => { Sys.pref("touch_strength", i); }
+        }
         Header { text: @tr("Volume"); }
         GroupItem {
             first: true; height: 112px;
@@ -693,8 +709,7 @@ export component SettingsApp inherits Rectangle {
         SwitchItem { first: true; label: @tr("Vibrate when ringing"); detail: @tr("Also vibrate for calls"); on: Sys.vibrate-on-ring; toggled(v) => { Sys.vibrate-on-ring = v; Sys.pref("vibrate_ring", v ? 1 : 0); } }
         SwitchItem { label: @tr("Charging sound"); detail: @tr("When you plug in the charger"); on: Sys.snd-charge; toggled(v) => { Sys.pref("snd_charge", v ? 1 : 0); } }
         SwitchItem { label: @tr("Low battery alert"); detail: @tr("A sound with the low battery warning"); on: Sys.snd-lowbat; toggled(v) => { Sys.pref("snd_lowbat", v ? 1 : 0); } }
-        SwitchItem { label: @tr("Screen lock sound"); detail: @tr("Power key on and off"); on: Sys.snd-lock; toggled(v) => { Sys.pref("snd_lock", v ? 1 : 0); } }
-        SwitchItem { last: true; label: @tr("Touch vibration"); detail: @tr("A light buzz on buttons and switches"); on: Sys.touch-vib; toggled(v) => { Sys.touch-vib = v; Sys.pref("touchvib", v ? 1 : 0); } }
+        SwitchItem { last: true; label: @tr("Screen lock sound"); detail: @tr("Power key on and off"); on: Sys.snd-lock; toggled(v) => { Sys.pref("snd_lock", v ? 1 : 0); } }
     }
 
     if root.live == "keyboard": Page {
@@ -702,7 +717,7 @@ export component SettingsApp inherits Rectangle {
         width: root.pane-w; pane: root.wide;
         title: @tr("Keyboard");
         Header { text: @tr("Typing"); }
-        SwitchItem { first: true; label: @tr("Vibrate on keypress"); detail: @tr("A light tick on every key"); on: Sys.kbd-vibrate; toggled(v) => { Sys.pref("kbd_vibrate", v ? 1 : 0); } }
+        SwitchItem { first: true; label: @tr("Vibrate on keypress"); detail: Sys.haptics-paused ? @tr("Vibration is paused") : @tr("Set the strength in Sound & vibration"); on: Sys.kbd-vibrate; enabled: !Sys.haptics-paused; toggled(v) => { Sys.pref("kbd_vibrate", v ? 1 : 0); } }
         SwitchItem { last: true; label: @tr("Popup on keypress"); detail: @tr("Show the letter above your finger"); on: Kbd.preview; toggled(v) => { Sys.pref("kbd_preview", v ? 1 : 0); } }
     }
 

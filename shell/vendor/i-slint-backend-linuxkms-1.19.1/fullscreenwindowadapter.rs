@@ -29,6 +29,11 @@ pub trait FullscreenRenderer {
         Ok(())
     }
     fn size(&self) -> PhysicalWindowSize;
+    /// Pixel ratio of the renderer to the panel. Libinput uses the renderer's
+    /// size, so adjusting the scale by the same ratio keeps touch and UI aligned.
+    fn render_scale(&self) -> f32 {
+        1.
+    }
 }
 
 pub struct FullscreenWindowAdapter {
@@ -68,8 +73,9 @@ impl WindowAdapter for FullscreenWindowAdapter {
     fn set_visible(&self, visible: bool) -> Result<(), PlatformError> {
         if visible
             && let Some(scale_factor) =
-                std::env::var("SLINT_SCALE_FACTOR").ok().and_then(|sf| sf.parse().ok())
+                std::env::var("SLINT_SCALE_FACTOR").ok().and_then(|sf| sf.parse::<f32>().ok())
         {
+            let scale_factor = scale_factor * self.renderer.render_scale();
             self.window
                 .dispatch_event_with_result(WindowEvent::ScaleFactorChanged { scale_factor })?;
         }

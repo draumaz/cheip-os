@@ -78,6 +78,18 @@ struct Scene {
 static PACED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 thread_local! {
     static PRESENT_PENDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    #[cfg(feature = "device")]
+    static FRAME_APP: RefCell<slint::SharedString> = RefCell::new(slint::SharedString::default());
+}
+
+/// The last frame and the current UI must agree. Never reuse a previous
+/// app's pixels while a newly selected app is still opening.
+#[cfg(feature = "device")]
+pub fn recent_frame(ui: &AppWindow, id: &str) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+    if id.is_empty() || ui.get_preview_app() != id || !FRAME_APP.with(|app| app.borrow().as_str() == id) {
+        return None;
+    }
+    i_slint_backend_linuxkms::scaled_frame_preview()
 }
 
 /// The UI took a frame from the compositor: with the rendering notifier,
@@ -364,11 +376,19 @@ pub fn start(ui: &AppWindow) {
     // Frame pacing: the compositor hears that a frame was drawn right after
     // the renderer drew it. Renderers without notifiers (software) answer at
     // once as before
+    #[cfg(feature = "device")]
+    let scaled = std::env::var_os("CHEIP_RENDER_WIDTH").map(|_| ui.as_weak());
     let installed = ui
         .window()
-        .set_rendering_notifier(|state, _| {
-            if matches!(state, slint::RenderingState::AfterRendering) && PRESENT_PENDING.with(|p| p.replace(false)) {
-                presented();
+        .set_rendering_notifier(move |state, _| {
+            if matches!(state, slint::RenderingState::AfterRendering) {
+                #[cfg(feature = "device")]
+                if let Some(ui) = scaled.as_ref().and_then(|w| w.upgrade()) {
+                    FRAME_APP.with(|app| *app.borrow_mut() = ui.get_preview_app());
+                }
+                if PRESENT_PENDING.with(|p| p.replace(false)) {
+                    presented();
+                }
             }
         })
         .is_ok();

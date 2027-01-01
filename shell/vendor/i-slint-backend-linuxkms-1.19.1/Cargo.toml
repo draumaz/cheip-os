@@ -73,6 +73,7 @@ libinput = [
 libseat = ["dep:libseat"]
 renderer-femtovg = [
     "i-slint-renderer-femtovg/opengl",
+    "dep:glow",
     "drm",
     "gbm",
     "glutin",
@@ -217,6 +218,10 @@ default-features = false
 
 [target.'cfg(target_os = "linux")'.dependencies.gbm-sys]
 version = "0.4"
+optional = true
+
+[target.'cfg(target_os = "linux")'.dependencies.glow]
+version = "0.18"
 optional = true
 
 [target.'cfg(target_os = "linux")'.dependencies.glutin]

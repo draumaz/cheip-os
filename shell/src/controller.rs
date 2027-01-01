@@ -2250,8 +2250,8 @@ fn nothing_drawn(g: &Shell) -> bool {
     g.get_wl_app() && !g.get_wl_has_frame()
 }
 
-/// Picture of the app on screen, a third of the size (240 x 427): one
-/// offscreen render and a read back, taken while the app is still full screen
+/// Half-size picture for Recents. The scaled KMS surface retains its latest
+/// frame, so a swipe can use it without rendering the whole app a second time.
 fn capture_app(ui: &AppWindow) {
     let g = ui.global::<Shell>();
     if !g.get_app_open() {
@@ -2278,9 +2278,18 @@ fn capture_app(ui: &AppWindow) {
         return;
     }
     LAST_CAP.with(|lc| *lc.borrow_mut() = (id.clone(), Some(std::time::Instant::now())));
-    ui.global::<Shell>().set_capturing(true);
+    let start = std::time::Instant::now();
+    #[cfg(feature = "device")]
+    if let Some(preview) = crate::ctl_wl::recent_frame(ui, &id) {
+        if std::env::var_os("CHEIP_RECENTS_TIMING").is_some() {
+            eprintln!("recents: retained frame in {:.1} ms", start.elapsed().as_secs_f64() * 1000.);
+        }
+        store_preview(ui, id, preview);
+        return;
+    }
+    g.set_capturing(true);
     let buf = ui.window().take_snapshot();
-    ui.global::<Shell>().set_capturing(false);
+    g.set_capturing(false);
     let buf = match buf {
         Ok(b) => b,
         Err(e) => {
@@ -2292,70 +2301,59 @@ fn capture_app(ui: &AppWindow) {
             return;
         }
     };
+    if std::env::var_os("CHEIP_RECENTS_TIMING").is_some() {
+        eprintln!("recents: snapshot in {:.1} ms", start.elapsed().as_secs_f64() * 1000.);
+    }
     let (w, h) = (buf.width() as usize, buf.height() as usize);
     if w < 2 || h < 2 {
         return;
     }
-    // Box-filter downscale (2x2 average to 1/2 native) off the UI thread so
-    // zoomed-out recents cards stay HD without stalling touch input.
-    let raw: Vec<u8> = buf.as_bytes().to_vec();
+    // Other backends and filtered or rotated scenes use a fresh snapshot.
+    // Downsample it on a worker, and only hand the preview back to the UI.
     crate::bg(move || {
         let (tw, th) = (w / 2, h / 2);
-        let mut rgba = vec![255u8; tw * th * 4];
+        let mut out = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(tw as u32, th as u32);
+        let raw = buf.as_bytes();
         let stride = w * 4;
-        let mut lit = 0usize;
-        for y in 0..th {
-            let r0 = (y * 2) * stride;
-            let r1 = r0 + stride;
-            let drow = y * tw * 4;
-            for x in 0..tw {
-                let s0 = r0 + x * 8;
-                let s1 = r1 + x * 8;
-                let d = drow + x * 4;
-                for c in 0..3 {
-                    let sum = raw[s0 + c] as u16
-                        + raw[s0 + 4 + c] as u16
-                        + raw[s1 + c] as u16
-                        + raw[s1 + 4 + c] as u16;
-                    rgba[d + c] = ((sum + 2) >> 2) as u8;
-                }
+        for (i, dst) in out.make_mut_bytes().chunks_exact_mut(4).enumerate() {
+            let a = (i / tw * 2) * stride + i % tw * 8;
+            let b = a + stride;
+            for c in 0..3 {
+                let sum = raw[a + c] as u16 + raw[a + 4 + c] as u16
+                    + raw[b + c] as u16 + raw[b + 4 + c] as u16;
+                dst[c] = ((sum + 2) >> 2) as u8;
             }
+            dst[3] = 255;
         }
-        let mut idx = 0usize;
-        let step = 7 * 4;
-        while idx + 2 < rgba.len() {
-            if rgba[idx] as u16 + rgba[idx + 1] as u16 + rgba[idx + 2] as u16 > 30 {
-                lit += 1;
-            }
-            idx += step;
-        }
-        let mut f = format!("P6\n{tw} {th}\n255\n").into_bytes();
-        f.reserve(tw * th * 3);
-        for chunk in rgba.chunks_exact(4) {
-            f.extend_from_slice(&chunk[..3]);
-        }
-        let _ = std::fs::write("/tmp/cheip-shot.ppm", f);
-        let is_lit = lit * 7 >= tw * th / 50;
         let _ = slint::invoke_from_event_loop(move || {
-            let Some(ui) = ui_handle() else { return };
-            let g = ui.global::<Shell>();
-            if !is_lit {
-                SHOTS.with(|m| m.borrow_mut().remove(&id));
-                g.set_has_app_shot(false);
-                return;
+            if let Some(ui) = ui_handle() {
+                store_preview(&ui, id, out);
             }
-            let mut out = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(tw as u32, th as u32);
-            out.make_mut_slice().iter_mut().zip(rgba.chunks_exact(4)).for_each(|(dst, c)| {
-                *dst = slint::Rgba8Pixel { r: c[0], g: c[1], b: c[2], a: 255 };
-            });
-            let img = slint::Image::from_rgba8(out);
-            if g.get_app_id().as_str() == id {
-                g.set_app_shot(img.clone());
-                g.set_has_app_shot(true);
-            }
-            SHOTS.with(|m| m.borrow_mut().insert(id, img));
         });
     });
+}
+
+fn store_preview(ui: &AppWindow, id: String, buf: slint::SharedPixelBuffer<slint::Rgba8Pixel>) {
+    let g = ui.global::<Shell>();
+    let current = g.get_app_id().as_str() == id;
+    // Retain the blank-frame check for outside apps still preparing a surface.
+    let pixels = buf.as_slice();
+    let lit = pixels.iter().step_by(7)
+        .filter(|p| p.r as u16 + p.g as u16 + p.b as u16 > 30)
+        .count();
+    if lit * 7 < pixels.len() / 50 {
+        SHOTS.with(|m| m.borrow_mut().remove(&id));
+        if current {
+            g.set_has_app_shot(false);
+        }
+        return;
+    }
+    let img = slint::Image::from_rgba8(buf);
+    if current {
+        g.set_app_shot(img.clone());
+        g.set_has_app_shot(true);
+    }
+    SHOTS.with(|m| m.borrow_mut().insert(id, img));
 }
 
 pub fn push_recents(ui: &AppWindow, st: &State) {
@@ -2858,6 +2856,14 @@ fn install_update(ui: &AppWindow, live: bool) {
 
 // ---------- collegamento ----------
 
+fn touch_feedback(ui: &AppWindow, typing: bool) {
+    let sys = ui.global::<Sys>();
+    let enabled = if typing { sys.get_kbd_vibrate() } else { sys.get_touch_vib() };
+    if enabled && !sys.get_haptics_paused() {
+        crate::feedback::vibrate(crate::feedback::touch_ms(sys.get_touch_strength(), typing));
+    }
+}
+
 /// `live = false` per screenshot e test: niente timer, niente comandi di sistema.
 fn set_pref_ui(ui: &AppWindow, k: &str, v: i32) {
     let s = ui.global::<Sys>();
@@ -2868,6 +2874,7 @@ fn set_pref_ui(ui: &AppWindow, k: &str, v: i32) {
         "snd_lock" => s.set_snd_lock(v != 0),
         "kbd_vibrate" => s.set_kbd_vibrate(v != 0),
         "touchvib" => s.set_touch_vib(v != 0),
+        "touch_strength" => s.set_touch_strength(v.clamp(0, 3)),
         "vibrate_ring" => s.set_vibrate_on_ring(v != 0),
         "kbd_preview" => ui.global::<Kbd>().set_preview(v != 0),
         "boost" => s.set_boost(v != 0),
@@ -3039,6 +3046,11 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         ui.global::<Sys>().set_notch_width(nw);
         if live {
             let s = ui.global::<Sys>();
+            // The user's saved preference is applied over the device default below.
+            if let Some(level) = std::env::var("CHEIP_TOUCH_STRENGTH").ok().and_then(|s| s.parse().ok()) {
+                set_pref_ui(ui, "touch_strength", level);
+            }
+            s.set_haptics_paused(std::env::var_os("CHEIP_HAPTICS_OFF").is_some());
             s.set_has_backlight(sys::has_backlight());
             // the screen starts on: so do the lights of the hardware keys
             sys::set_key_lights(true);
@@ -3054,6 +3066,9 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         ui.global::<Sys>().on_pref(move |k, v| {
             let Some(ui) = w.upgrade() else { return };
             set_pref_ui(&ui, k.as_str(), v);
+            if live && k.as_str() == "touch_strength" {
+                touch_feedback(&ui, !ui.global::<Sys>().get_touch_vib());
+            }
             if k.as_str() == "boost" {
                 sys::helper(&["boost", if v != 0 { "on" } else { "off" }]);
             }
@@ -3197,18 +3212,16 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
             });
         });
         // a short buzz on every tap, unless turned off in Sound & vibration
-        ui.global::<Shell>().on_haptic(|| {
-            let on = shared().and_then(|st| st.try_borrow().ok().map(|s| s.store.data.prefs.get("p_touchvib").map(|v| v != "0").unwrap_or(true))).unwrap_or(true);
-            if on {
-                crate::feedback::vibrate(6);
+        let w = ui.as_weak();
+        ui.global::<Shell>().on_haptic(move || {
+            if let Some(ui) = w.upgrade() {
+                touch_feedback(&ui, false);
             }
         });
         let w = ui.as_weak();
         ui.global::<Kbd>().on_click(move || {
             if let Some(ui) = w.upgrade() {
-                if ui.global::<Sys>().get_kbd_vibrate() {
-                    crate::feedback::vibrate(7);
-                }
+                touch_feedback(&ui, true);
             }
         });
         // Display size: live change of the scale factor, saved in prefs
@@ -3314,7 +3327,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
             set_qs_order(&mut s, &v);
         }
         push_toggles(&ui, &s);
-        if s.live { crate::feedback::vibrate(6); }
+        if s.live { touch_feedback(&ui, false); }
     }));
     sysg.on_qs_add(with!(ui, st, |ui, s, id| {
         let mut v = qs_order(&s);
@@ -3323,7 +3336,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
             set_qs_order(&mut s, &v);
         }
         push_toggles(&ui, &s);
-        if s.live { crate::feedback::vibrate(6); }
+        if s.live { touch_feedback(&ui, false); }
     }));
     sysg.on_qs_move(with!(ui, st, |ui, s, from, to| {
         let mut v = qs_order(&s);
@@ -4281,9 +4294,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
             let g = ui.global::<Calc>();
             g.set_expr(c.expr.clone().into());
             g.set_result(c.result.clone().into());
-            if ui.global::<Sys>().get_kbd_vibrate() {
-                crate::feedback::vibrate(7);
-            }
+            touch_feedback(&ui, true);
         });
     }
 
