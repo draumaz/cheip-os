@@ -820,6 +820,9 @@ pub fn take_screenshot(ui: &AppWindow) {
 #[cfg(all(test, any(feature = "device", feature = "desktop", feature = "screens")))]
 mod home_button_tests;
 
+#[cfg(all(feature = "device", target_os = "linux"))]
+mod recents;
+
 pub fn on_key(k: crate::keys::Key) {
     let (Some(ui), Some(st)) = (ui_handle(), shared()) else { return };
     let mut s = st.borrow_mut();
@@ -3854,6 +3857,10 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
             });
         }
     }));
+    #[cfg(all(feature = "device", target_os = "linux"))]
+    if live {
+        ui.on_start_recents(recents::start);
+    }
     shell.on_close_app(with!(ui, st, |ui, s| {
         // Buttons and back: the app is still full screen, take its picture now
         // (the swipe took it when the finger went down)

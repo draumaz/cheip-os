@@ -19,6 +19,30 @@ impl Platform for Headless {
 }
 
 #[test]
+fn recents_preview_fits_all_display_sizes_and_respects_rotation() {
+    use slint::platform::WindowEvent;
+    use slint::PhysicalSize;
+
+    slint::platform::set_platform(Box::new(Headless)).unwrap();
+    let ui = AppWindow::new().unwrap();
+    let window = ui.window();
+    for scale_factor in [1.75, 2.0, 2.16] {
+        window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor });
+        window.set_size(PhysicalSize::new(720, 1280));
+        assert!(ui.invoke_preview_fits(360, 640, 52., 52.));
+        assert!(ui.invoke_preview_fits(360, 640, 187.2, 247.104));
+        assert!(!ui.invoke_preview_fits(359, 640, 52., 52.));
+        assert!(!ui.invoke_preview_fits(640, 360, 52., 52.));
+        assert!(!ui.invoke_preview_fits(0, 0, 52., 52.));
+
+        window.set_size(PhysicalSize::new(1280, 720));
+        assert!(ui.invoke_preview_fits(640, 360, 224., 126.));
+        assert!(!ui.invoke_preview_fits(640, 360, 52., 52.));
+        assert!(!ui.invoke_preview_fits(360, 640, 224., 126.));
+    }
+}
+
+#[test]
 fn physical_navigation_requires_an_available_selected_button_and_an_unlocked_screen() {
     slint::platform::set_platform(Box::new(Headless)).unwrap();
     let ui = AppWindow::new().unwrap();
@@ -67,6 +91,11 @@ fn physical_navigation_requires_an_available_selected_button_and_an_unlocked_scr
     assert!(shell.get_controls_open());
     on_key(HomeButton(Swipe));
     assert!(!shell.get_controls_open());
+    let hints = Rc::new(std::cell::Cell::new(0));
+    ui.on_start_recents({
+        let hints = hints.clone();
+        move || hints.set(hints.get() + 1)
+    });
     ui.global::<AppOpts>().set_open(true);
     on_key(HomeButton(Hold));
     assert!(!ui.global::<AppOpts>().get_open());
@@ -75,6 +104,19 @@ fn physical_navigation_requires_an_available_selected_button_and_an_unlocked_scr
     assert_eq!(shell.get_screen(), ScreenId::Switcher);
     on_key(HomeButton(Swipe));
     assert_eq!(shell.get_screen(), ScreenId::Home);
+    assert_eq!(hints.get(), 0, "unscaled navigation");
+    ui.set_scaled_transitions(true);
+    sys.set_eco_on(true);
+    on_key(HomeButton(Hold));
+    assert_eq!(shell.get_screen(), ScreenId::Switcher);
+    assert_eq!(hints.get(), 0, "Battery Saver");
+    on_key(HomeButton(Swipe));
+    sys.set_eco_on(false);
+    on_key(HomeButton(Hold));
+    on_key(HomeButton(Hold));
+    assert_eq!(hints.get(), 1, "one hint per entry");
+    on_key(HomeButton(Swipe));
+    ui.set_scaled_transitions(false);
     // Back inside an app should pop just one page.
     shell.set_app_id("settings".into());
     shell.set_app_open(true);
