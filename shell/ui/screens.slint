@@ -2671,6 +2671,7 @@ export component SwitcherScreen inherits Rectangle {
     in property <bool> shared-status;
     in property <bool> warming;
     in property <bool> opaque-wallpaper;
+    in property <bool> covered;
     in property <bool> from-drag;
     in property <float> reveal: 1;
     // memory: measured when the switcher opens and every 2 s while it is open
@@ -2744,7 +2745,7 @@ export component SwitcherScreen inherits Rectangle {
         transform-scale: 1 - min(1, abs(self.d)) * 0.08;
         label-alpha: max(0, 1 - abs(self.d) * 1.4);
         reveal: root.reveal * clamp(2.2 - abs(self.d), 0, 1);
-        visible: abs(self.d) < 2.2;
+        visible: abs(self.d) < 2.2 && (i == 0 || !root.covered);
         item: r;
         swipe: i == root.hit && root.axis == 2 ? root.swipe : 0px;
         swiping: i == root.hit && root.axis == 2 && strip.pressed;
@@ -2861,7 +2862,9 @@ export component SwitcherScreen inherits Rectangle {
         SwitcherFooter {
             opacity: root.reveal;
             has-cards: root.n > 0 || root.warming;
-            bar-duration: root.reveal < 1 ? 0ms : 700ms;
+            // Settle the first reading behind the app as on a faded entry.
+            // Only animate memory changes while Recents is already open.
+            bar-duration: root.reveal < 1 || (root.opaque-wallpaper && root.arriving) ? 0ms : 700ms;
             clear-all => { root.clearing = true; }
         }
     }

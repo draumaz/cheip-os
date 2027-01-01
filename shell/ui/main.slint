@@ -131,6 +131,14 @@ export component AppWindow inherits Window {
 
     in property <bool> prepare-scenes: false;
     in property <bool> scaled-transitions: false;
+    // Display size can make the logical dimensions fractional. Comparing
+    // cross-products magnifies that rounding enough to reject a 360×640
+    // preview of a 720×1280 surface. Compare widths to 1/100 of a pixel.
+    public pure function preview-fits(w: int, h: int, from-w: length, from-h: length) -> bool {
+        let aspect = root.width / max(1px, root.height);
+        return w > 0 && h > 0 && abs(w - h * aspect) < 0.01
+            && from-w + 0.01px >= max(1px, from-h) * aspect;
+    }
     // A frame can stand in for a fresh Recents snapshot only when the app
     // fills the display, without a transition, lock screen or display filter.
     out property <string> preview-app: root.awake && !boot.visible && Shell.screen == ScreenId.home
@@ -185,6 +193,7 @@ export component AppWindow inherits Window {
     property <length> side-w: root.land && root.height < 600px && Sys.nav-buttons && root.unlocked && !root.kb-open ? 48px : 0px;
     property <length> nav-h: Sys.nav-buttons && root.side-w == 0px ? 40px : 0px;
     callback listen-home-button(bool);
+    callback start-recents();
     changed accepts-home-button => { root.listen-home-button(root.accepts-home-button); }
     out property <bool> accepts-home-button: Sys.home-button-active && root.awake && root.unlocked
         && !boot.covering && !root.prepare-scenes && !Shell.power-menu && Shell.powering == ""
@@ -343,11 +352,21 @@ export component AppWindow inherits Window {
         // blurred wallpaper and dim pass behind the switcher.
         opaque-wallpaper: root.scaled-transitions && host.from-card && host.visible;
         from-drag: self.opaque-wallpaper && host.dp > 0.001;
+        // The first submission already uploads the moving preview. Other
+        // thumbnails can wait until the window no longer covers the display.
+        covered: self.arriving && host.scaled-shot && host.t >= 1 && host.dp == 0;
         y: 0;
         // Draw the switcher once under the opaque boot splash, alongside
         // Home and Quick Settings, to warm the text and icon caches.
         property <float> fade: Shell.screen == ScreenId.switcher ? 1 : 0;
-        animate fade { duration: 280ms; easing: Theme.ease; }
+        // A settled full-screen app hides the cards completely. Draw them
+        // immediately behind it so that the shrinking window reveals them.
+        // The launcher and an in-progress swipe already expose the backdrop.
+        animate fade {
+            duration: self.opaque-wallpaper && self.arriving && host.built
+                && !self.from-drag && Shell.screen == ScreenId.switcher ? 0ms : 280ms;
+            easing: Theme.ease;
+        }
         warming: boot.warming;
         reveal: self.warming ? 0.5 : self.fade;
         visible: root.awake && self.reveal > 0.01 && !root.under-controls;
@@ -423,8 +442,7 @@ export component AppWindow inherits Window {
         // A card growing from a wider icon always fits the picture by width.
         // Keep the normal cover alignment for narrower origins (e.g. landscape).
         property <bool> scaled-shot: root.scaled-transitions && self.use-shot
-            && Shell.app-shot.width * root.height == Shell.app-shot.height * root.width
-            && Shell.from-size / max(1px, self.from-h) >= root.width / root.height;
+            && root.preview-fits(Shell.app-shot.width, Shell.app-shot.height, Shell.from-size, self.from-h);
         // No picture yet (first opening): a splash, the app's icon on its
         // surface, like Android. The live app is drawn only once the window
         // has grown: no full app tree scaled and faded every frame
@@ -637,6 +655,7 @@ export component AppWindow inherits Window {
 
     // The open app shrinks into the first switcher card (the most recent app)
     public function into-switcher() {
+        if (root.scaled-transitions && !root.dragging && !Sys.eco-on) { root.start-recents(); }
         if (Shell.app-open) {
             Shell.from-x = switcher.card-x;
             Shell.from-y = switcher.card-y + 32px;

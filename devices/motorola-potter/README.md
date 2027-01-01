@@ -173,7 +173,7 @@ the manual pause option.
 ### Renderer settings
 
 The local FemtoVG build draws at **720×1280** by default and uses GLES to
-scale to the panel's 1080×1920 mode. The logical layout remains 360×640.
+scale to the panel's 1080×1920 mode. The default layout is 360×640.
 The tradeoff is slightly softer edges. On the XT1687, two continuous home
 page drags on the installed release averaged 59.1 and 59.6 fps. Earlier
 native-resolution runs averaged 31.0 fps. The cold Settings launch
@@ -187,19 +187,24 @@ half-size preview directly from the last full app frame on the scaled GPU
 surface. Rotation, screen filters and unsupported renderers use the normal
 snapshot path.
 
-Recents reuses unchanged cards and stops drawing the launcher when the
-Recents wallpaper covers it. Tests on a Moto G5 Plus (XT1687) at 720×1280
-used Calculator, Clock, Calendar and Settings. They replayed touch events
-and called the Home button handler. Scrolling through four cards improved
-from 43.7 to 59.8 fps. Holding Home in an app to open Recents improved
-from 40.2 to 58.3 fps. Opening from the launcher averaged 57.1 fps.
-The first hold after restarting the shell averaged 44.9 fps.
+Recents reuses cards and stops drawing the launcher when its wallpaper
+is covered. On the XT1687, the r8 build improved scrolling through four
+cards from 43.7 to 59.8 fps. The transition after releasing an upward
+swipe averaged 59.8 fps across 14 repeat entries, up from 46.1 fps.
 
-A separate test sent swipes through the touchscreen input device to the
-release binaries. After release, the transition into Recents averaged
-59.8 fps across 14 repeat entries, up from 46.1 fps. All rates measure
-intervals between display flips. With four cards, the median delay from
-hold recognition to the first flip was 72 ms.
+When a full-screen app shrinks into Recents, the shell draws the switcher
+behind it from the first frame. The preview still fits when Small or Large
+display sizes produce fractional dimensions. On scaled FemtoVG, a Home
+hold can also raise the UI thread's minimum CPU utilization request for
+150 ms. This hint is optional and skipped during a drag or in Battery Saver.
+
+At 720×1280 with Small display size, seven fresh shell sessions per build
+replayed the Home hold event from Calculator through the Home button input
+device. During the first 340 ms after that event, the display averaged
+53.3 fps on r8 and 59.9 fps on r10. The longest interval between flips
+fell from 83.6 to 18.3 ms. The longest wait for the first flip fell from
+150 to 96 ms. Repeat entries and opens from the launcher can still drop
+frames.
 
 Set `/var/lib/cheip/render-width` to
 `1080` for native rendering, or use `900`, `720`, `540`, `450` or `360`.
