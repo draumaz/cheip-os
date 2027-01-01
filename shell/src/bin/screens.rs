@@ -442,6 +442,25 @@ fn main() {
         ctx.advance(192);
         ctx.shot("launch-settled");
         assert!(ui.get_can_capture_app(), "the live app never took over");
+
+        // The same short movement stays in the app after a pause, but goes
+        // home on a quick release, even with two moves per frame.
+        let size = ui.window().size().to_logical(ui.window().scale_factor());
+        let point = |dy| slint::LogicalPosition::new(size.width / 2.0, size.height - 10.0 - dy);
+        for hold in [true, false] {
+            window.dispatch_event(WindowEvent::PointerPressed { position: point(0.0), button });
+            for dy in [12.0, 24.0] {
+                if !hold {
+                    window.dispatch_event(WindowEvent::PointerMoved { position: point(dy - 1.0) });
+                }
+                ctx.advance(10);
+                window.dispatch_event(WindowEvent::PointerMoved { position: point(dy) });
+            }
+            if hold { ctx.advance(240); }
+            window.dispatch_event(WindowEvent::PointerReleased { position: point(24.0), button });
+            ctx.advance(480);
+            assert_eq!(shell.get_app_open(), hold, "unexpected result of the short pull");
+        }
         return;
     }
 

@@ -591,6 +591,11 @@ export component AppWindow inherits Window {
         property <float> vy: 0;
         property <length> last-d: 0px;
         property <duration> last-t: 0ms;
+        // A pause sends no move events. Keep the last velocity for a couple
+        // of frames, then let it fall to zero before a held finger lifts.
+        pure function release-speed() -> float {
+            return self.vy * clamp((96ms - (animation-tick() - self.last-t)) / 64ms, 0, 1);
+        }
         Rectangle {
             // no fixed white line over Detox's black (burn-in): the gesture still works
             visible: !root.capturing-app && !(DetoxG.active && !Shell.app-open);
@@ -608,9 +613,11 @@ export component AppWindow inherits Window {
                 if (was <= parent.recents-d && parent.d > parent.recents-d) { Shell.haptic(); }
                 let dt = (animation-tick() - parent.last-t) / 1ms;
                 if (dt > 0) {
-                    parent.vy = parent.vy * 0.5 + ((parent.d - parent.last-d) / 1px) / dt * 0.5;
+                    // Several touch samples can share a frame. Measure all
+                    // the distance since the last distinct timestamp.
+                    parent.vy = parent.release-speed() * 0.5 + ((parent.d - parent.last-d) / 1px) / dt * 0.5;
+                    parent.last-d = parent.d; parent.last-t = animation-tick();
                 }
-                parent.last-d = parent.d; parent.last-t = animation-tick();
                 if (!Theme.lite) { Shell.close-drag = parent.d; }
             }
             pointer-event(ev) => {
@@ -623,14 +630,15 @@ export component AppWindow inherits Window {
                     let d = parent.d;
                     // moving back down when let go: the app stays (as on a Pixel);
                     // a quick flick up closes it even from a short swipe
-                    let back = parent.vy < -0.25;
-                    let fling = parent.vy > 0.7 && d > 14px;
+                    let speed = parent.release-speed();
+                    let back = speed < -0.25;
+                    let fling = speed > 0.7 && d > 14px;
                     if (ev.kind == PointerEventKind.up && self.far < 10px) {
                         // a tap, not a swipe: for the button or the app under the strip
                         Shell.tap-through(self.mouse-x, gbar.y + self.mouse-y);
                     } else if (ev.kind == PointerEventKind.cancel || back) {
                         // nothing: the window glides back to full screen
-                    } else if (d > parent.recents-d && parent.vy < 1.2) {
+                    } else if (d > parent.recents-d && speed < 1.2) {
                         Shell.controls-open = false;
                         rotwrap.into-switcher();
                     } else if (d > (root.width > root.height ? 26px : 40px) || fling) {
@@ -639,7 +647,7 @@ export component AppWindow inherits Window {
                         // home: every sheet and popup over the home or an app goes too
                         AppOpts.open = false; Shell.widget-picker = false; Sys.hero-sheet = false; Sys.w-style-sheet = false; Shell.folder-open = false; DetoxG.picking = false; WebG.home-sheet = false; if (Pick.open) { Pick.cancel(); } WebG.menu-open = false; WebG.tabs-open = false; WebG.editing = false; Shell.volume-hud = false;
                         if (Shell.app-open && !Theme.lite) {
-                            host.fling = clamp(parent.vy / 1.6, 0, 1);
+                            host.fling = clamp(speed / 1.6, 0, 1);
                         }
                         Shell.close-app();
                         Shell.searching = false;
