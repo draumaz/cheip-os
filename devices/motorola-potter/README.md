@@ -187,6 +187,20 @@ half-size preview directly from the last full app frame on the scaled GPU
 surface. Rotation, screen filters and unsupported renderers use the normal
 snapshot path.
 
+Recents reuses unchanged cards and stops drawing the launcher when the
+Recents wallpaper covers it. Tests on a Moto G5 Plus (XT1687) at 720×1280
+used Calculator, Clock, Calendar and Settings. They replayed touch events
+and called the Home button handler. Scrolling through four cards improved
+from 43.7 to 59.8 fps. Holding Home in an app to open Recents improved
+from 40.2 to 58.3 fps. Opening from the launcher averaged 57.1 fps.
+The first hold after restarting the shell averaged 44.9 fps.
+
+A separate test sent swipes through the touchscreen input device to the
+release binaries. After release, the transition into Recents averaged
+59.8 fps across 14 repeat entries, up from 46.1 fps. All rates measure
+intervals between display flips. With four cards, the median delay from
+hold recognition to the first flip was 72 ms.
+
 Set `/var/lib/cheip/render-width` to
 `1080` for native rendering, or use `900`, `720`, `540`, `450` or `360`.
 Remove the file to restore the default. Restart the shell for changes to

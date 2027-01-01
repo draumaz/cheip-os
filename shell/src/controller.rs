@@ -2426,8 +2426,14 @@ fn capture_app(ui: &AppWindow) {
     crate::bg(move || {
         let out = if small { buf } else { half_snapshot(&buf) };
         let _ = slint::invoke_from_event_loop(move || {
-            if let Some(ui) = ui_handle() {
-                store_preview(&ui, id, out);
+            // The close callback has already published the cards. Update the
+            // new picture when it arrives, even without a process RAM poll.
+            if let (Some(ui), Some(st)) = (ui_handle(), shared()) {
+                let Ok(s) = st.try_borrow() else { return };
+                if s.recents.iter().any(|r| r.id == id) {
+                    store_preview(&ui, id, out);
+                    push_recents(&ui, &s);
+                }
             }
         });
     });
@@ -2457,6 +2463,41 @@ fn store_preview(ui: &AppWindow, id: String, buf: slint::SharedPixelBuffer<slint
     SHOTS.with(|m| m.borrow_mut().insert(id, img));
 }
 
+// Keep the card delegates and their GPU textures across memory refreshes.
+// A new snapshot still replaces its row even when the app id hasn't changed.
+fn refresh_recent_rows(current: ModelRc<RecentItem>, rows: Vec<RecentItem>) -> ModelRc<RecentItem> {
+    use slint::Model;
+    if current.row_count() != rows.len() {
+        return model(rows);
+    }
+    for (i, row) in rows.into_iter().enumerate() {
+        if current.row_data(i).as_ref() != Some(&row) {
+            current.set_row_data(i, row);
+        }
+    }
+    current
+}
+
+#[test]
+fn recents_reuse_cards_and_update_snapshots_and_memory() {
+    use slint::Model;
+    let initial = RecentItem { id: "calculator".into(), mem: -1, ..Default::default() };
+    let cards = model(vec![initial.clone()]);
+    let same = refresh_recent_rows(cards.clone(), vec![initial.clone()]);
+    assert!(same == cards);
+    let shot = slint::Image::from_rgba8(slint::SharedPixelBuffer::new(4, 6));
+    let captured = RecentItem { shot, has_shot: true, ..initial.clone() };
+    let updated = refresh_recent_rows(cards.clone(), vec![captured.clone()]);
+    assert!(updated == cards);
+    assert_eq!(cards.row_data(0), Some(captured.clone()));
+    let killed = RecentItem { mem: -2, ..captured };
+    refresh_recent_rows(cards.clone(), vec![killed.clone()]);
+    assert_eq!(cards.row_data(0), Some(killed.clone()));
+    let more = refresh_recent_rows(cards.clone(), vec![initial, killed]);
+    assert!(more != cards);
+    assert_eq!(more.row_count(), 2);
+}
+
 pub fn push_recents(ui: &AppWindow, st: &State) {
     let v = st
         .recents
@@ -2473,7 +2514,8 @@ pub fn push_recents(ui: &AppWindow, st: &State) {
             has_shot: SHOTS.with(|m| m.borrow().contains_key(&r.id)),
         })
         .collect();
-    ui.global::<Shell>().set_recents(model(v));
+    let shell = ui.global::<Shell>();
+    shell.set_recents(refresh_recent_rows(shell.get_recents(), v));
 }
 
 pub fn push_notifs(ui: &AppWindow, st: &State) {
@@ -3799,14 +3841,18 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         LAST_CAP.set(None);
         g.set_app_open(true);
         push_recents(&ui, &s);
-        // the open-app line on the home, after the opening animation
-        slint::Timer::single_shot(std::time::Duration::from_millis(900), || {
-            if let (Some(ui), Some(st)) = (ui_handle(), shared()) {
-                if let Ok(s) = st.try_borrow() {
-                    push_apps(&ui, &s);
+        // Only the first launch adds a running indicator. Reopening a card
+        // leaves it in place, so avoid scanning the app catalog during
+        // the next gesture. The first launch's timer still runs on a quick return.
+        if !was_recent {
+            slint::Timer::single_shot(std::time::Duration::from_millis(900), || {
+                if let (Some(ui), Some(st)) = (ui_handle(), shared()) {
+                    if let Ok(s) = st.try_borrow() {
+                        push_apps(&ui, &s);
+                    }
                 }
-            }
-        });
+            });
+        }
     }));
     shell.on_close_app(with!(ui, st, |ui, s| {
         // Buttons and back: the app is still full screen, take its picture now
