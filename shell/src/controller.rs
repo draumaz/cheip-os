@@ -2291,8 +2291,51 @@ fn nothing_drawn(g: &Shell) -> bool {
     g.get_wl_app() && !g.get_wl_has_frame()
 }
 
-/// Picture of the app on screen at half resolution: one
-/// offscreen render and a read back, taken while the app is still full screen
+// Renderers without a direct preview produce a full-size snapshot. Downsample
+// on the worker, preserving a 2 x 2 box filter for text in the recent apps.
+fn half_snapshot(
+    buf: &slint::SharedPixelBuffer<slint::Rgba8Pixel>,
+) -> slint::SharedPixelBuffer<slint::Rgba8Pixel> {
+    let (w, h) = (buf.width() as usize, buf.height() as usize);
+    let raw = buf.as_bytes();
+    let (tw, th) = (w / 2, h / 2);
+    let mut out = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(tw as u32, th as u32);
+    let rgba = out.make_mut_bytes();
+    let stride = w * 4;
+    for y in 0..th {
+        let r0 = (y * 2) * stride;
+        let r1 = r0 + stride;
+        let drow = y * tw * 4;
+        for x in 0..tw {
+            let s0 = r0 + x * 8;
+            let s1 = r1 + x * 8;
+            let d = drow + x * 4;
+            for c in 0..3 {
+                let sum = raw[s0 + c] as u16
+                    + raw[s0 + 4 + c] as u16
+                    + raw[s1 + c] as u16
+                    + raw[s1 + 4 + c] as u16;
+                rgba[d + c] = ((sum + 2) >> 2) as u8;
+            }
+            rgba[d + 3] = 255;
+        }
+    }
+    out
+}
+
+#[test]
+fn preview_averages_each_block_and_skips_odd_edges() {
+    let mut src = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(5, 3);
+    for (i, p) in src.make_mut_slice().iter_mut().enumerate() {
+        let value = if i >= 10 || i % 5 == 4 { 255 } else { i as u8 };
+        *p = slint::Rgba8Pixel { r: value, g: value / 2, b: 255 - value, a: 255 };
+    }
+    let card = half_snapshot(&src);
+    assert_eq!((card.width(), card.height()), (2, 1));
+    assert_eq!(card.as_bytes(), &[3, 1, 252, 255, 5, 2, 250, 255]);
+}
+
+/// Take a half-resolution picture while the app is still full screen.
 fn capture_app(ui: &AppWindow) {
     let g = ui.global::<Shell>();
     if !g.get_app_open() {
@@ -2319,7 +2362,12 @@ fn capture_app(ui: &AppWindow) {
     }
     LAST_CAP.set(Some(web_time::Instant::now()));
     ui.set_capturing_app(true);
-    let buf = ui.window().take_snapshot();
+    #[cfg(feature = "device-skia")]
+    let preview = i_slint_backend_linuxkms::take_app_preview(ui.window());
+    #[cfg(not(feature = "device-skia"))]
+    let preview: Option<slint::SharedPixelBuffer<slint::Rgba8Pixel>> = None;
+    let small = preview.is_some();
+    let buf = preview.map_or_else(|| ui.window().take_snapshot(), Ok);
     ui.set_capturing_app(false);
     let buf = match buf {
         Ok(b) => b,
@@ -2336,31 +2384,11 @@ fn capture_app(ui: &AppWindow) {
     if w < 2 || h < 2 {
         return;
     }
-    // Box-filter downscale (2x2 average to 1/2 native) off the UI thread so
-    // zoomed-out recents cards stay HD without stalling touch input.
-    let raw: Vec<u8> = buf.as_bytes().to_vec();
     crate::bg(move || {
-        let (tw, th) = (w / 2, h / 2);
-        let mut rgba = vec![255u8; tw * th * 4];
-        let stride = w * 4;
+        let out = if small { buf } else { half_snapshot(&buf) };
+        let (tw, th) = (out.width() as usize, out.height() as usize);
+        let rgba = out.as_bytes();
         let mut lit = 0usize;
-        for y in 0..th {
-            let r0 = (y * 2) * stride;
-            let r1 = r0 + stride;
-            let drow = y * tw * 4;
-            for x in 0..tw {
-                let s0 = r0 + x * 8;
-                let s1 = r1 + x * 8;
-                let d = drow + x * 4;
-                for c in 0..3 {
-                    let sum = raw[s0 + c] as u16
-                        + raw[s0 + 4 + c] as u16
-                        + raw[s1 + c] as u16
-                        + raw[s1 + 4 + c] as u16;
-                    rgba[d + c] = ((sum + 2) >> 2) as u8;
-                }
-            }
-        }
         let mut idx = 0usize;
         let step = 7 * 4;
         while idx + 2 < rgba.len() {
@@ -2375,14 +2403,13 @@ fn capture_app(ui: &AppWindow) {
             let g = ui.global::<Shell>();
             if !is_lit {
                 SHOTS.with(|m| m.borrow_mut().remove(&id));
-                g.set_has_app_shot(false);
+                if g.get_app_id().as_str() == id {
+                    g.set_has_app_shot(false);
+                }
                 return;
             }
-            let mut out = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(tw as u32, th as u32);
-            out.make_mut_slice().iter_mut().zip(rgba.chunks_exact(4)).for_each(|(dst, c)| {
-                *dst = slint::Rgba8Pixel { r: c[0], g: c[1], b: c[2], a: 255 };
-            });
-            let img = slint::Image::from_rgba8(out);
+            // A direct preview is premultiplied. The box filter produces opaque pixels.
+            let img = slint::Image::from_rgba8_premultiplied(out);
             if g.get_app_id().as_str() == id {
                 g.set_app_shot(img.clone());
                 g.set_has_app_shot(true);

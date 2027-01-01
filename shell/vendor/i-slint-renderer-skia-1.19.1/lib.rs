@@ -1005,6 +1005,34 @@ impl SkiaRenderer {
         Ok(dirty_region)
     }
 
+    /// Cheip OS: draw a half-size, premultiplied app card into ordinary
+    /// memory. Avoid reserving another render target on small GPUs.
+    pub fn take_app_preview(
+        &self,
+    ) -> Option<SharedPixelBuffer<i_slint_core::graphics::Rgba8Pixel>> {
+        let adapter = self.window_adapter().ok()?;
+        let window = adapter.window();
+        let size = window.size();
+        let (width, height) = (size.width / 2, size.height / 2);
+        if width == 0 || height == 0 {
+            return None;
+        }
+        let info = image_info(
+            (width as i32, height as i32),
+            skia_safe::ColorType::RGBA8888,
+            skia_safe::AlphaType::Premul,
+        );
+        let mut buffer = SharedPixelBuffer::new(width, height);
+        {
+            let mut target =
+                skia_safe::surfaces::wrap_pixels(&info, buffer.make_mut_bytes(), None, None)?;
+            let canvas = target.canvas();
+            canvas.scale((width as f32 / size.width as f32, height as f32 / size.height as f32));
+            self.render_to_canvas(canvas, 0., (0., 0.), None, 0, None, window, false).ok()?;
+        }
+        Some(buffer)
+    }
+
     fn window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
         self.maybe_window_adapter.borrow().as_ref().and_then(|w| w.upgrade()).ok_or_else(|| {
             "Renderer must be associated with component before use".to_string().into()
