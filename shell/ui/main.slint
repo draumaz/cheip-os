@@ -427,13 +427,14 @@ export component AppWindow inherits Window {
             }
         }
         // Use the same crop on the retained frame and a fresh snapshot.
-        // On scaled KMS, move the clip around a fixed-size texture so the
-        // renderer can reuse it as the window changes size.
+        // FemtoVG draws a rounded clip through an intermediate layer. The
+        // crop moves every frame, so keep that layer at the preview's own
+        // half resolution and scale the result with the window.
         if host.use-shot: Rectangle {
             property <float> reveal: host.from-icon && !host.built
                 ? 1 - (1 - host.t) * (0.5 - 0.22 * host.t) : 0;
             property <float> zoom: host.scaled-shot
-                ? max(0.001, max(host.width, host.card-w * self.reveal) / root.width) : 1;
+                ? max(0.001, max(host.width, host.card-w * self.reveal) / (root.width / 2)) : 1;
             x: 0; y: 0;
             width: host.width / self.zoom; height: host.height / self.zoom;
             transform-origin: { x: 0px, y: 0px };
@@ -446,8 +447,8 @@ export component AppWindow inherits Window {
                 crop: 1 - host.t;
             }
             if !host.from-card: Image {
-                width: host.scaled-shot ? root.width : max(parent.width, host.card-w * parent.reveal);
-                height: host.scaled-shot ? root.height : max(parent.height, host.card-h * parent.reveal);
+                width: host.scaled-shot ? root.width / 2 : max(parent.width, host.card-w * parent.reveal);
+                height: host.scaled-shot ? root.height / 2 : max(parent.height, host.card-h * parent.reveal);
                 x: (parent.width - self.width) / 2;
                 y: host.from-icon ? (parent.height - self.height) / 2 : 0;
                 source: Shell.app-shot;
